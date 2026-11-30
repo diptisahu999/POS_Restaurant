@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_inherit_project_api" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.project.api</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="point_of_sale.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@id='pos_connected_devices_section']" position="after">
+                <block title="In-Room Dining &amp; Guest Mobile App API" id="ird_api_settings_block">
+                    <setting id="ird_pos_outlet_setting" string="In-Room Dining Outlet" help="POS Outlet where guest app orders are created.">
+                        <field name="ird_pos_config_id" options="{'no_create': True}"/>
+                    </setting>
+                    <setting id="ird_api_key_setting" string="Guest API Secret Key" help="Optional API key for guest mobile application (Header: X-API-Key). Leave blank for open guest access.">
+                        <field name="ird_api_key" password="True" placeholder="e.g. sec_xyz123... (or leave blank)"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- 1. Form View: Display Room Number, Guest Info & App Badge -->
+    <record id="view_pos_pos_form_inherit_project_api" model="ir.ui.view">
+        <field name="name">pos.order.form.inherit.project.api</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+            <!-- Room / Villa banner at top of order form -->
+            <xpath expr="//sheet" position="before">
+                <div class="alert alert-info d-flex align-items-center mb-2" role="alert" invisible="not is_app_order">
+                    <i class="fa fa-mobile fa-2x me-3"/>
+                    <div>
+                        <strong>In-Room Dining Guest App Order: </strong>
+                        <span class="badge bg-primary fs-6 ms-1"><field name="room_number" readonly="1" class="text-white"/></span>
+                        <span invisible="not guest_name" class="ms-2">| Guest: <strong><field name="guest_name" readonly="1"/></strong></span>
+                        <span invisible="not guest_phone" class="ms-2">| Phone: <field name="guest_phone" readonly="1"/></span>
+                    </div>
+                </div>
+            </xpath>
+
+            <!-- Add Fields to order_fields group -->
+            <xpath expr="//group[@name='order_fields']" position="inside">
+                <field name="room_number" placeholder="e.g. Room 304 or Villa 5"/>
+                <field name="guest_name" placeholder="Guest Name"/>
+                <field name="guest_phone" placeholder="Contact Number"/>
+                <field name="is_app_order" widget="boolean_toggle"/>
+                <field name="order_source" widget="badge"/>
+            </xpath>
+
+            <!-- Guest Notes inside Notebook as dedicated tab -->
+            <xpath expr="//notebook" position="inside">
+                <page name="guest_instructions" string="Guest Instructions (Mobile App)" invisible="not guest_notes">
+                    <group>
+                        <field name="guest_notes" readonly="1" nolabel="1"/>
+                    </group>
+                </page>
+            </xpath>
+
+            <!-- Line Guest Note in lines view -->
+            <xpath expr="//field[@name='lines']//field[@name='customer_note']" position="after">
+                <field name="guest_note" optional="show" string="Guest Note"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- 2. Tree / List View: Show Room Number & App Order badge -->
+    <record id="view_pos_order_tree_inherit_project_api" model="ir.ui.view">
+        <field name="name">pos.order.tree.inherit.project.api</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_order_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="room_number" string="Room/Villa" decoration-bf="1" optional="show"/>
+                <field name="guest_name" string="Guest" optional="show"/>
+                <field name="is_app_order" widget="badge" decoration-info="is_app_order" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- 3. Search View: Filter by Room Number and App Orders -->
+    <record id="view_pos_order_filter_inherit_project_api" model="ir.ui.view">
+        <field name="name">pos.order.filter.inherit.project.api</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_order_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="room_number" string="Room or Villa" filter_domain="['|', ('room_number', 'ilike', self), ('guest_name', 'ilike', self)]"/>
+            </xpath>
+            <xpath expr="//filter[@name='cancelled']" position="after">
+                <separator/>
+                <filter string="In-Room Dining App Orders" name="app_orders" domain="[('is_app_order', '=', True)]"/>
+            </xpath>
+            <xpath expr="//group" position="inside">
+                <filter string="Room / Villa" name="group_by_room" context="{'group_by': 'room_number'}"/>
+                <filter string="Order Source" name="group_by_source" context="{'group_by': 'order_source'}"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
