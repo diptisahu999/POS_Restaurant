@@ -1,0 +1,384 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "name": "In-Room Dining API (project_api)",
+    "description": "Complete Postman Collection for testing Odoo 19 In-Room Dining Guest Mobile App APIs.\n\nIncludes endpoints for:\n- Hotel & Outlet System Info\n- Menu Categories (filtered for In-Room Dining outlet)\n- Full Menu Page (Categories with nested Products + All Products list)\n- All Products Flat List & Category Filtering\n- Product Details by ID or Name (strictly verified for In-Room Dining)\n- Predefined Rooms / Villas\n- Placing Guest Food Orders (with Room/Villa number & kitchen dispatch)\n- Real-Time Order Tracking & Kitchen Progress",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:9905",
+      "type": "string"
+    },
+    {
+      "key": "api_key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "order_id",
+      "value": "1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. System & Outlet Info",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/info",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "info"
+          ]
+        },
+        "description": "Returns hotel name, active In-Room Dining POS outlet, currency details, and online status."
+      },
+      "response": []
+    },
+    {
+      "name": "2. Get Menu Categories (In-Room Dining)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/categories",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "categories"
+          ]
+        },
+        "description": "Returns only categories that are active and have products available in the In-Room Dining POS outlet."
+      },
+      "response": []
+    },
+    {
+      "name": "3. Get Full Menu Page (Categories + Products)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/menu",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "menu"
+          ]
+        },
+        "description": "RECOMMENDED FOR APP MENU PAGE: Returns all In-Room Dining categories with their nested products in a single call, plus a flat all_products list for fast local search."
+      },
+      "response": []
+    },
+    {
+      "name": "4. Get All Products (Flat List)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/products?limit=0",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "products"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "0",
+              "description": "Pass 0 to return all products without pagination limits"
+            }
+          ]
+        },
+        "description": "Fetches all food items filtered strictly for the In-Room Dining outlet with full product details (id, price, image, taxes, description)."
+      },
+      "response": []
+    },
+    {
+      "name": "5. Filter Products by Category",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/products?category_id=10",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "products"
+          ],
+          "query": [
+            {
+              "key": "category_id",
+              "value": "10",
+              "description": "POS Category ID"
+            }
+          ]
+        },
+        "description": "Filter menu items by a specific category ID."
+      },
+      "response": []
+    },
+    {
+      "name": "6. Search Products by Name",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/products?search=americano",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "products"
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "americano",
+              "description": "Keyword to search product name"
+            }
+          ]
+        },
+        "description": "Search product catalog by name or keyword."
+      },
+      "response": []
+    },
+    {
+      "name": "7. Get Product Detail by ID",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/products/258",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "products",
+            "258"
+          ]
+        },
+        "description": "Retrieve comprehensive product details by numeric Product ID. Verifies product is allowed in In-Room Dining."
+      },
+      "response": []
+    },
+    {
+      "name": "8. Get Product Detail by Name",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/products/americano",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "products",
+            "americano"
+          ]
+        },
+        "description": "Retrieve comprehensive product details by product Name (case-insensitive, e.g. /products/americano or /products/detail?name=americano). Verifies product is allowed in In-Room Dining."
+      },
+      "response": []
+    },
+    {
+      "name": "9. Get Available Rooms / Tables",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/rooms",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "rooms"
+          ]
+        },
+        "description": "List configured hotel rooms / floor tables if available, or helper text for custom room/villa entry."
+      },
+      "response": []
+    },
+    {
+      "name": "10. Place Guest Order (Room / Villa)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 201) {",
+              "    var res = pm.response.json();",
+              "    if (res.data && res.data.order_id) {",
+              "        pm.collectionVariables.set(\"order_id\", res.data.order_id);",
+              "        console.log(\"Saved order_id:\", res.data.order_id);",
+              "    }",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"room_number\": \"Room 304\",\n  \"guest_name\": \"Kartikey\",\n  \"guest_phone\": \"+91 9876543210\",\n  \"notes\": \"Deliver with extra napkins and cutlery please\",\n  \"items\": [\n    {\n      \"product_id\": 258,\n      \"qty\": 2,\n      \"note\": \"Extra hot, no sugar\"\n    }\n  ]\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/orders",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "orders"
+          ]
+        },
+        "description": "Places an in-room dining guest order. Creates a Draft POS order in Odoo and dispatches tickets to the Kitchen Display (KOT). Automatically saves the order_id for the tracking request."
+      },
+      "response": []
+    },
+    {
+      "name": "11. Track Live Order Status",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/orders/{{order_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "orders",
+            "{{order_id}}"
+          ]
+        },
+        "description": "Returns live status for an order (pending -> preparing -> ready_to_serve -> done) and item breakdown."
+      },
+      "response": []
+    }
+  ]
+}
