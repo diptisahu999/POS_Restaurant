@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="custom_pos_resettlement.TicketScreen"
+       t-inherit="point_of_sale.TicketScreen"
+       t-inherit-mode="extension">
+        <xpath expr="//button[hasclass('edit-order-payment')]" position="after">
+            <button t-if="this.pos.canResettlePayment(_selectedSyncedOrder)"
+                    type="button"
+                    class="resettlement-order-payment control-button btn btn-warning btn-lg lh-lg flex-grow-1 flex-shrink-1 fw-bold"
+                    t-on-click="() => this.pos.startPaymentResettlement(_selectedSyncedOrder, 'TicketScreen')">
+                <i class="fa fa-exchange me-1" /> Resettlement
+            </button>
+        </xpath>
+    </t>
+
+</templates>

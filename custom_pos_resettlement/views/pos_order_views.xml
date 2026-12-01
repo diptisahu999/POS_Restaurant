@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_pos_order_form_inherit_resettlement" model="ir.ui.view">
+        <field name="name">pos.order.form.inherit.resettlement</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='refund']" position="after">
+                <field name="can_resettle_payment" invisible="1"/>
+                <field name="resettlement_count" invisible="1"/>
+                <button name="action_open_resettlement_wizard"
+                        string="Resettle Payment"
+                        type="object"
+                        class="btn-warning"
+                        icon="fa-exchange"
+                        invisible="not can_resettle_payment"
+                        groups="custom_pos_resettlement.group_allow_payment_resettlement"/>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="Resettlement History"
+                      name="resettlement_history"
+                      invisible="resettlement_count == 0">
+                    <field name="resettlement_ids" readonly="1">
+                        <list>
+                            <field name="currency_id" column_invisible="True"/>
+                            <field name="resettled_at"/>
+                            <field name="resettled_by"/>
+                            <field name="old_payments_summary"/>
+                            <field name="new_payments_summary"/>
+                            <field name="old_nc_reason" optional="hide"/>
+                            <field name="new_nc_reason" optional="hide"/>
+                            <field name="reason"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>
