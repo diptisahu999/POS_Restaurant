@@ -13,42 +13,43 @@ class PosOrder(models.Model):
     def _load_pos_data_domain(self, data, config):
         if 'is_app_order' in self._fields:
             try:
-                app_orders = self.sudo().search([('is_app_order', '=', True)])
-                default_prep = json.dumps({
-                    'lines': {},
-                    'metadata': {},
-                    'general_customer_note': '',
-                    'internal_note': '',
-                })
-                for order in app_orders:
-                    fix_vals = {}
-                    if 'internal_note' in self._fields and order.internal_note:
-                        raw = (order.internal_note or '').strip()
-                        if raw and not raw.startswith('['):
-                            fix_vals['internal_note'] = '[]'
-                    if 'last_order_preparation_change' in self._fields:
-                        raw_prep = (order.last_order_preparation_change or '').strip()
-                        needs_prep_fix = not raw_prep
-                        if not needs_prep_fix:
-                            try:
-                                parsed = json.loads(raw_prep)
-                                if not isinstance(parsed, dict) or not isinstance(parsed.get('lines'), dict):
+                with self.env.cr.savepoint():
+                    app_orders = self.sudo().search([('is_app_order', '=', True)])
+                    default_prep = json.dumps({
+                        'lines': {},
+                        'metadata': {},
+                        'general_customer_note': '',
+                        'internal_note': '',
+                    })
+                    for order in app_orders:
+                        fix_vals = {}
+                        if 'internal_note' in self._fields and order.internal_note:
+                            raw = (order.internal_note or '').strip()
+                            if raw and not raw.startswith('['):
+                                fix_vals['internal_note'] = '[]'
+                        if 'last_order_preparation_change' in self._fields:
+                            raw_prep = (order.last_order_preparation_change or '').strip()
+                            needs_prep_fix = not raw_prep
+                            if not needs_prep_fix:
+                                try:
+                                    parsed = json.loads(raw_prep)
+                                    if not isinstance(parsed, dict) or not isinstance(parsed.get('lines'), dict):
+                                        needs_prep_fix = True
+                                except (ValueError, TypeError):
                                     needs_prep_fix = True
-                            except (ValueError, TypeError):
-                                needs_prep_fix = True
-                        if needs_prep_fix:
-                            fix_vals['last_order_preparation_change'] = default_prep
-                    if fix_vals:
-                        order.write(fix_vals)
-                if 'food.order.payment' in self.env:
-                    FoodPayment = self.env['food.order.payment'].sudo()
-                    paid_records = FoodPayment.search([
-                        ('pos_order_id', '!=', False),
-                        ('pos_order_id.state', '=', 'draft'),
-                    ])
-                    for rec in paid_records:
-                        if rec._is_paid_status(rec.payment_status):
-                            rec.with_context(skip_pos_sync=True)._settle_linked_pos_order(rec.pos_order_id)
+                            if needs_prep_fix:
+                                fix_vals['last_order_preparation_change'] = default_prep
+                        if fix_vals:
+                            order.write(fix_vals)
+                    if 'food.order.payment' in self.env:
+                        FoodPayment = self.env['food.order.payment'].sudo()
+                        paid_records = FoodPayment.search([
+                            ('pos_order_id', '!=', False),
+                            ('pos_order_id.state', '=', 'draft'),
+                        ])
+                        for rec in paid_records:
+                            if rec._is_paid_status(rec.payment_status):
+                                rec.with_context(skip_pos_sync=True)._settle_linked_pos_order(rec.pos_order_id)
             except Exception:
                 pass
         return super()._load_pos_data_domain(data, config)

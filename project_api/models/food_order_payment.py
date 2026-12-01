@@ -604,7 +604,8 @@ class FoodOrderPayment(models.Model):
             'amount_return': 0.0,
         })
         try:
-            order.action_pos_order_paid()
+            with self.env.cr.savepoint():
+                order.action_pos_order_paid()
         except Exception:
             if order.state == 'draft':
                 order.write({'state': 'paid'})
@@ -628,60 +629,15 @@ class FoodOrderPayment(models.Model):
         if not hasattr(order, '_print_to_kitchen_network_printers'):
             return False
         try:
-            if self.villa_name and not order.table_id and 'table_stand_number' in order._fields and not order.table_stand_number:
-                order.write({'table_stand_number': self.villa_name})
-            order._print_to_kitchen_network_printers()
-            self.with_context(skip_pos_sync=True).write({'kitchen_printer_sent': True})
+            with self.env.cr.savepoint():
+                if self.villa_name and not order.table_id and 'table_stand_number' in order._fields and not order.table_stand_number:
+                    order.write({'table_stand_number': self.villa_name})
+                order._print_to_kitchen_network_printers()
+                self.with_context(skip_pos_sync=True).write({'kitchen_printer_sent': True})
             return True
         except Exception as e:
             _logger.warning("Failed to dispatch order %s to kitchen printer: %s", order.name, e)
             return False
-
-    def _fix_legacy_pos_order_fields(self):
-        """Ensure app POS orders have valid JSON and settle any already-paid food order payments."""
-        try:
-            PosOrder = self.env['pos.order'].sudo()
-            if 'is_app_order' in PosOrder._fields:
-                app_orders = PosOrder.search([('is_app_order', '=', True)])
-                default_prep = self._default_preparation_change()
-                for order in app_orders:
-                    fix_vals = {}
-                    if 'internal_note' in PosOrder._fields and order.internal_note:
-                        raw = (order.internal_note or '').strip()
-                        if raw and not raw.startswith('['):
-                            fix_vals['internal_note'] = '[]'
-                    if 'last_order_preparation_change' in PosOrder._fields:
-                        raw_prep = (order.last_order_preparation_change or '').strip()
-                        needs_prep_fix = not raw_prep
-                        if not needs_prep_fix:
-                            try:
-                                parsed = json.loads(raw_prep)
-                                if not isinstance(parsed, dict) or not isinstance(parsed.get('lines'), dict):
-                                    needs_prep_fix = True
-                            except (ValueError, TypeError):
-                                needs_prep_fix = True
-                        if needs_prep_fix:
-                            fix_vals['last_order_preparation_change'] = default_prep
-                    if fix_vals:
-                        order.write(fix_vals)
-
-            paid_records = self.sudo().search([
-                ('pos_order_id', '!=', False),
-                ('pos_order_id.state', '=', 'draft'),
-            ])
-            for rec in paid_records:
-                if rec._is_paid_status(rec.payment_status):
-                    rec.with_context(skip_pos_sync=True)._settle_linked_pos_order(rec.pos_order_id)
-        except Exception:
-            pass
-
-    def init(self):
-        self._fix_legacy_pos_order_fields()
-
-    def _register_hook(self):
-        res = super()._register_hook()
-        self._fix_legacy_pos_order_fields()
-        return res
 
     def _sync_to_pos_order(self, create_mode=True, rebuild_lines=True):
         """Create or update the linked draft POS order so it shows in POS UI Orders list."""
