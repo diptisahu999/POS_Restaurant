@@ -8,7 +8,7 @@
   "variable": [
     {
       "key": "base_url",
-      "value": "http://localhost:9905",
+      "value": "https://food.lafloraclub.com",
       "type": "string"
     },
     {

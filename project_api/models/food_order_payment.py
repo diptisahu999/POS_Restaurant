@@ -370,15 +370,49 @@ class FoodOrderPayment(models.Model):
 
         return False
 
-    def _resolve_pos_product(self, item, create_fallback=True):
+    def _get_pos_product_domain(self, config):
+        Product = self.env['product.product'].sudo()
+        if not config:
+            return [('active', '=', True), ('available_in_pos', '=', True)]
+        try:
+            return Product._load_pos_data_domain({}, config)
+        except Exception:
+            domain = [('active', '=', True), ('available_in_pos', '=', True)]
+            if 'is_one_time' in Product._fields:
+                domain.append(('is_one_time', '=', False))
+            if 'pos_config_ids' in Product._fields:
+                domain.extend(['|', ('pos_config_ids', '=', False), ('pos_config_ids', 'in', [config.id])])
+            if config.limit_categories and config.iface_available_categ_ids:
+                allowed_cat_ids = self.env['pos.category'].sudo().search([
+                    ('id', 'child_of', config.iface_available_categ_ids.ids)
+                ]).ids
+                domain.append(('pos_categ_ids', 'in', allowed_cat_ids))
+            return domain
+
+    def _is_product_loaded_in_pos(self, product, config):
+        if not product or not product.exists() or not product.active or not product.available_in_pos:
+            return False
+        if getattr(product.product_tmpl_id, 'is_one_time', False):
+            return False
+        if not config:
+            return True
+        pos_domain = self._get_pos_product_domain(config)
+        return bool(self.env['product.product'].sudo().search_count([('id', '=', product.id)] + pos_domain))
+
+    def _resolve_pos_product(self, item, create_fallback=True, config=None):
         Product = self.env['product.product'].sudo()
         Template = self.env['product.template'].sudo()
+
+        def _valid(prod):
+            return self._is_product_loaded_in_pos(prod, config) if config else (
+                prod.exists() and prod.active and prod.available_in_pos
+            )
 
         item_id = item.get('id')
         if item_id not in (None, '', False):
             try:
                 prod = Product.browse(int(item_id))
-                if prod.exists() and prod.active and prod.available_in_pos:
+                if _valid(prod):
                     return prod
             except (TypeError, ValueError):
                 pass
@@ -387,22 +421,29 @@ class FoodOrderPayment(models.Model):
         if tmpl_id not in (None, '', False):
             try:
                 tmpl = Template.browse(int(tmpl_id))
-                if tmpl.exists() and tmpl.active and tmpl.available_in_pos and tmpl.product_variant_ids:
-                    return tmpl.product_variant_ids[:1]
+                if tmpl.exists() and tmpl.product_variant_ids:
+                    cand = tmpl.product_variant_ids[:1]
+                    if _valid(cand):
+                        return cand
             except (TypeError, ValueError):
                 pass
 
         if item_id not in (None, '', False) and not tmpl_id:
             try:
                 tmpl = Template.browse(int(item_id))
-                if tmpl.exists() and tmpl.active and tmpl.available_in_pos and tmpl.product_variant_ids:
-                    return tmpl.product_variant_ids[:1]
+                if tmpl.exists() and tmpl.product_variant_ids:
+                    cand = tmpl.product_variant_ids[:1]
+                    if _valid(cand):
+                        return cand
             except (TypeError, ValueError):
                 pass
 
         name = str(item.get('name') or item.get('display_name') or '').strip()
         if name:
-            prod = Product.search([('name', '=ilike', name), ('active', '=', True), ('available_in_pos', '=', True)], limit=1)
+            prod = Product.search(
+                [('name', '=ilike', name)] + self._get_pos_product_domain(config),
+                limit=1,
+            )
             if prod:
                 return prod
 
@@ -411,14 +452,30 @@ class FoodOrderPayment(models.Model):
 
         fallback = Product.search([('default_code', '=', 'API_FOOD_ITEM'), ('active', '=', True)], limit=1)
         if not fallback:
-            fallback = Product.create({
+            fallback_vals = {
                 'name': 'API Food Item',
                 'default_code': 'API_FOOD_ITEM',
                 'type': 'service',
                 'sale_ok': True,
                 'available_in_pos': True,
                 'list_price': 0.0,
-            })
+            }
+            if config and config.limit_categories and config.iface_available_categ_ids:
+                fallback_vals['pos_categ_ids'] = [(6, 0, [config.iface_available_categ_ids[0].id])]
+            fallback = Product.create(fallback_vals)
+        elif config and config.limit_categories and config.iface_available_categ_ids:
+            allowed_cat_ids = set(self.env['pos.category'].sudo().search([
+                ('id', 'child_of', config.iface_available_categ_ids.ids)
+            ]).ids)
+            if not (set(fallback.product_tmpl_id.pos_categ_ids.ids) & allowed_cat_ids):
+                fallback.product_tmpl_id.write({
+                    'pos_categ_ids': [(4, config.iface_available_categ_ids[0].id)]
+                })
+
+        if config and not self._is_product_loaded_in_pos(fallback, config):
+            any_pos_prod = Product.search(self._get_pos_product_domain(config), limit=1)
+            if any_pos_prod:
+                return any_pos_prod
         return fallback
 
     def _build_pos_order_note(self):
@@ -451,7 +508,7 @@ class FoodOrderPayment(models.Model):
         if items:
             for item in items:
                 tax_info = self._compute_item_tax_details(item, currency=currency, company=company)
-                product = self._resolve_pos_product(item)
+                product = self._resolve_pos_product(item, create_fallback=True, config=order.config_id)
                 item_name = str(item.get('name') or item.get('display_name') or product.display_name).strip()
                 item_note = str(item.get('note') or '').strip()
                 tax_ids = tax_info['tax_ids']
@@ -493,7 +550,7 @@ class FoodOrderPayment(models.Model):
                     'note': item_note,
                 })
         else:
-            product = self._resolve_pos_product({'name': self.food or 'Food Order'})
+            product = self._resolve_pos_product({'name': self.food or 'Food Order'}, create_fallback=True, config=order.config_id)
             item_name = (self.food or 'Food Order').strip()
             amount = round(float(self.total_amount or 0.0), 2)
             line_vals = {

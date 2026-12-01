@@ -50,6 +50,28 @@ class PosOrder(models.Model):
                         for rec in paid_records:
                             if rec._is_paid_status(rec.payment_status):
                                 rec.with_context(skip_pos_sync=True)._settle_linked_pos_order(rec.pos_order_id)
+
+                        # Repair any draft app order lines pointing to a product not loaded in this POS config
+                        cfg = self.env['pos.config'].sudo().browse(config) if isinstance(config, int) else config
+                        if cfg and cfg.exists():
+                            Product = self.env['product.product'].sudo()
+                            pos_domain = FoodPayment._get_pos_product_domain(cfg)
+                            loaded_prod_ids = set(Product.search(pos_domain).ids)
+                            draft_app_orders = self.sudo().search([
+                                ('is_app_order', '=', True),
+                                ('state', '=', 'draft'),
+                                ('config_id', '=', cfg.id),
+                            ])
+                            for order in draft_app_orders:
+                                for line in order.lines:
+                                    if not line.product_id or line.product_id.id not in loaded_prod_ids:
+                                        replacement = FoodPayment._resolve_pos_product(
+                                            {'name': line.full_product_name or line.name or ''},
+                                            create_fallback=True,
+                                            config=cfg,
+                                        )
+                                        if replacement:
+                                            line.write({'product_id': replacement.id})
             except Exception:
                 pass
         return super()._load_pos_data_domain(data, config)
