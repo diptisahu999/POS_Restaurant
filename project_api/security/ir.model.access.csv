@@ -1,1 +1,7 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_food_order_payment_user,food.order.payment.user,model_food_order_payment,base.group_user,1,1,1,1
+access_food_order_payment_pos_user,food.order.payment.pos.user,model_food_order_payment,point_of_sale.group_pos_user,1,1,1,1
+access_food_order_payment_pos_manager,food.order.payment.pos.manager,model_food_order_payment,point_of_sale.group_pos_manager,1,1,1,1
+access_food_order_payment_line_user,food.order.payment.line.user,model_food_order_payment_line,base.group_user,1,1,1,1
+access_food_order_payment_line_pos_user,food.order.payment.line.pos.user,model_food_order_payment_line,point_of_sale.group_pos_user,1,1,1,1
+access_food_order_payment_line_pos_manager,food.order.payment.line.pos.manager,model_food_order_payment_line,point_of_sale.group_pos_manager,1,1,1,1

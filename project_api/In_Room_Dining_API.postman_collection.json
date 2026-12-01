@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
     "name": "In-Room Dining API (project_api)",
-    "description": "Complete Postman Collection for testing Odoo 19 In-Room Dining Guest Mobile App APIs.\n\nIncludes endpoints for:\n- Hotel & Outlet System Info\n- Menu Categories (filtered for In-Room Dining outlet)\n- Full Menu Page (Categories with nested Products + All Products list)\n- All Products Flat List & Category Filtering\n- Product Details by ID or Name (strictly verified for In-Room Dining)\n- Predefined Rooms / Villas\n- Placing Guest Food Orders (with Room/Villa number & kitchen dispatch)\n- Real-Time Order Tracking & Kitchen Progress",
+    "description": "Postman Collection for Odoo 19 In-Room Dining Menu & Food Order Payment APIs.\n\nIncludes endpoints for:\n- Hotel & Outlet System Info\n- Menu Categories (filtered for In-Room Dining outlet)\n- Full Menu Page (Categories with nested Products + All Products list)\n- All Products Flat List & Name Search\n- Food Order Payment (POST, PUT, GET by order_id, List)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -17,8 +17,8 @@
       "type": "string"
     },
     {
-      "key": "order_id",
-      "value": "1",
+      "key": "food_order_id",
+      "value": "ORD-1002",
       "type": "string"
     }
   ],
@@ -143,42 +143,7 @@
       "response": []
     },
     {
-      "name": "5. Filter Products by Category",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "X-API-Key",
-            "value": "{{api_key}}",
-            "type": "text",
-            "disabled": true
-          }
-        ],
-        "url": {
-          "raw": "{{base_url}}/api/v1/ird/products?category_id=10",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "ird",
-            "products"
-          ],
-          "query": [
-            {
-              "key": "category_id",
-              "value": "10",
-              "description": "POS Category ID"
-            }
-          ]
-        },
-        "description": "Filter menu items by a specific category ID."
-      },
-      "response": []
-    },
-    {
-      "name": "6. Search Products by Name",
+      "name": "5. Search Products by Name",
       "request": {
         "method": "GET",
         "header": [
@@ -213,110 +178,7 @@
       "response": []
     },
     {
-      "name": "7. Get Product Detail by ID",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "X-API-Key",
-            "value": "{{api_key}}",
-            "type": "text",
-            "disabled": true
-          }
-        ],
-        "url": {
-          "raw": "{{base_url}}/api/v1/ird/products/258",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "ird",
-            "products",
-            "258"
-          ]
-        },
-        "description": "Retrieve comprehensive product details by numeric Product ID. Verifies product is allowed in In-Room Dining."
-      },
-      "response": []
-    },
-    {
-      "name": "8. Get Product Detail by Name",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "X-API-Key",
-            "value": "{{api_key}}",
-            "type": "text",
-            "disabled": true
-          }
-        ],
-        "url": {
-          "raw": "{{base_url}}/api/v1/ird/products/americano",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "ird",
-            "products",
-            "americano"
-          ]
-        },
-        "description": "Retrieve comprehensive product details by product Name (case-insensitive, e.g. /products/americano or /products/detail?name=americano). Verifies product is allowed in In-Room Dining."
-      },
-      "response": []
-    },
-    {
-      "name": "9. Get Available Rooms / Tables",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "X-API-Key",
-            "value": "{{api_key}}",
-            "type": "text",
-            "disabled": true
-          }
-        ],
-        "url": {
-          "raw": "{{base_url}}/api/v1/ird/rooms",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "ird",
-            "rooms"
-          ]
-        },
-        "description": "List configured hotel rooms / floor tables if available, or helper text for custom room/villa entry."
-      },
-      "response": []
-    },
-    {
-      "name": "10. Place Guest Order (Room / Villa)",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "exec": [
-              "if (pm.response.code === 201) {",
-              "    var res = pm.response.json();",
-              "    if (res.data && res.data.order_id) {",
-              "        pm.collectionVariables.set(\"order_id\", res.data.order_id);",
-              "        console.log(\"Saved order_id:\", res.data.order_id);",
-              "    }",
-              "}"
-            ],
-            "type": "text/javascript"
-          }
-        }
-      ],
+      "name": "6. Create Food Order Payment (POST)",
       "request": {
         "method": "POST",
         "header": [
@@ -333,26 +195,61 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"room_number\": \"Room 304\",\n  \"guest_name\": \"Kartikey\",\n  \"guest_phone\": \"+91 9876543210\",\n  \"notes\": \"Deliver with extra napkins and cutlery please\",\n  \"items\": [\n    {\n      \"product_id\": 258,\n      \"qty\": 2,\n      \"note\": \"Extra hot, no sugar\"\n    }\n  ]\n}"
+          "raw": "{\n  \"order_id\": \"ORD-1002\",\n  \"restaurant_name\": \"In Room Dining\",\n  \"food\": [\n    {\n      \"id\": 91,\n      \"name\": \"Bruschetta\",\n      \"price\": 150.0,\n      \"qty\": 3\n    },\n    {\n      \"id\": 159,\n      \"name\": \"AERATED BEVERAGE\",\n      \"price\": 38.09,\n      \"qty\": 2\n    },\n    {\n      \"id\": 110,\n      \"name\": \"Batata Nu Shaak\",\n      \"price\": 300.0,\n      \"qty\": 1\n    }\n  ]\n}"
         },
         "url": {
-          "raw": "{{base_url}}/api/v1/ird/orders",
+          "raw": "{{base_url}}/api/v1/food_order_payment",
           "host": [
             "{{base_url}}"
           ],
           "path": [
             "api",
             "v1",
-            "ird",
-            "orders"
+            "food_order_payment"
           ]
         },
-        "description": "Places an in-room dining guest order. Creates a Draft POS order in Odoo and dispatches tickets to the Kitchen Display (KOT). Automatically saves the order_id for the tracking request."
+        "description": "Creates a new food_order_payment record."
       },
       "response": []
     },
     {
-      "name": "11. Track Live Order Status",
+      "name": "7. Update Food Order Payment (PUT)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"order_id\": \"ORD-1002\",\n  \"payment_status\": \"paid\",\n  \"payment_mode\": \"card\",\n  \"villa_name\": \"Villa 5\",\n  \"customer_address\": \"Sunset Cove, North Wing\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/food_order_payment/{{food_order_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "food_order_payment",
+            "{{food_order_id}}"
+          ]
+        },
+        "description": "Updates an existing food_order_payment record by passing order_id (e.g. ORD-1002) or numeric id in the URL path, with two-side order_id verification."
+      },
+      "response": []
+    },
+    {
+      "name": "8. Get Food Order Payment by Order ID (GET)",
       "request": {
         "method": "GET",
         "header": [
@@ -364,19 +261,52 @@
           }
         ],
         "url": {
-          "raw": "{{base_url}}/api/v1/ird/orders/{{order_id}}",
+          "raw": "{{base_url}}/api/v1/food_order_payment/{{food_order_id}}",
           "host": [
             "{{base_url}}"
           ],
           "path": [
             "api",
             "v1",
-            "ird",
-            "orders",
-            "{{order_id}}"
+            "food_order_payment",
+            "{{food_order_id}}"
           ]
         },
-        "description": "Returns live status for an order (pending -> preparing -> ready_to_serve -> done) and item breakdown."
+        "description": "Retrieves a single food_order_payment record by app order_id (e.g. ORD-1002), payment reference, or numeric id."
+      },
+      "response": []
+    },
+    {
+      "name": "9. List Food Order Payments (GET)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/food_order_payment",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "food_order_payment"
+          ],
+          "query": [
+            {
+              "key": "order_id",
+              "value": "{{food_order_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "description": "Lists all food_order_payment records (supports optional ?order_id=, ?payment_status=, ?payment_mode=, ?villa_name= filters)."
       },
       "response": []
     }

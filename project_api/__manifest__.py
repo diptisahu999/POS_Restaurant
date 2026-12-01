@@ -11,15 +11,12 @@
           - GET  /api/v1/ird/menu (Full Menu Page: categories with nested products & all products list)
           - GET  /api/v1/ird/info
           - GET  /api/v1/ird/categories
-          - GET  /api/v1/ird/products (filtered for In-Room Dining, supports ?limit=0 for all)
-          - GET  /api/v1/ird/products/<id>
-          - GET  /api/v1/ird/rooms
-        - Guest Food Ordering:
-          - POST /api/v1/ird/orders (places order with Room/Villa number, guest details, items, notes)
-          - Automatically creates Draft POS Order in In-Room Dining POS
-          - Automatically creates Kitchen Ticket in Kitchen Display (pos_custom_kitchen)
-        - Live Order Tracking:
-          - GET  /api/v1/ird/orders/<id_or_ref> (tracks kitchen preparation status)
+          - GET  /api/v1/ird/products (filtered for In-Room Dining, supports ?search=... and ?limit=0)
+        - Food Order Payments:
+          - POST /api/v1/food_order_payment (create food order payment & POS order with auto-calculated GST/totals)
+          - PUT  /api/v1/food_order_payment/<order_id> (update food order payment & settle POS order when paid)
+          - GET  /api/v1/food_order_payment/<order_id> (retrieve by order_id)
+          - GET  /api/v1/food_order_payment (list food order payment records)
         - Security & Settings:
           - Optional API-Key authentication (header: X-API-Key)
           - Public guest mode supported
@@ -29,6 +26,7 @@
     'data': [
         'security/ir.model.access.csv',
         'views/pos_order_views.xml',
+        'views/food_order_payment_views.xml',
         'views/res_config_settings_views.xml',
     ],
     'installable': True,

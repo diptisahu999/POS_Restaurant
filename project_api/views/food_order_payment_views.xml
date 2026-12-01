@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- List View -->
+    <record id="view_food_order_payment_list" model="ir.ui.view">
+        <field name="name">food.order.payment.list</field>
+        <field name="model">food.order.payment</field>
+        <field name="arch" type="xml">
+            <list string="Food Order Payments" default_order="create_date desc, id desc">
+                <field name="id" string="ID" optional="show"/>
+                <field name="order_id" string="Order ID" decoration-bf="1"/>
+                <field name="name" string="Reference"/>
+                <field name="restaurant_name"/>
+                <field name="villa_name"/>
+                <field name="food_summary" string="Food"/>
+                <field name="payment_mode"/>
+                <field name="payment_status"
+                       widget="badge"
+                       decoration-success="payment_status in ('paid', 'Paid', 'completed', 'Completed', 'success', 'Success')"
+                       decoration-warning="payment_status in ('pending', 'Pending', 'unpaid', 'Unpaid')"
+                       decoration-danger="payment_status in ('failed', 'Failed', 'cancelled', 'Cancelled', 'refunded', 'Refunded')"/>
+                <field name="amount_untaxed" sum="Subtotal" optional="show"/>
+                <field name="total_gst" sum="Total GST" optional="show"/>
+                <field name="total_amount" sum="Total"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="create_date" string="Created On" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Form View -->
+    <record id="view_food_order_payment_form" model="ir.ui.view">
+        <field name="name">food.order.payment.form</field>
+        <field name="model">food.order.payment</field>
+        <field name="arch" type="xml">
+            <form string="Food Order Payment">
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Payment Reference"/>
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Order Details">
+                            <field name="order_id" placeholder="e.g. ORD-1001"/>
+                            <field name="restaurant_name" placeholder="e.g. Ocean View Grill"/>
+                            <field name="villa_name" placeholder="e.g. Villa 5"/>
+                            <field name="customer_address" placeholder="Guest / delivery address"/>
+                            <field name="pos_order_id"/>
+                        </group>
+                        <group string="Payment Details">
+                            <field name="amount_untaxed" readonly="1"/>
+                            <field name="total_gst" readonly="1"/>
+                            <field name="total_amount"/>
+                            <field name="payment_status" placeholder="e.g. pending, paid, failed"/>
+                            <field name="payment_mode" placeholder="e.g. cash, card, upi"/>
+                            <field name="kitchen_printer_sent" readonly="1"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="currency_id" invisible="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page name="food_items" string="Food Items">
+                            <field name="food_line_ids" readonly="1">
+                                <list string="Food Items">
+                                    <field name="item_id" string="Food ID"/>
+                                    <field name="template_id" optional="hide"/>
+                                    <field name="name"/>
+                                    <field name="pos_category_name"/>
+                                    <field name="qty"/>
+                                    <field name="price"/>
+                                    <field name="subtotal" sum="Subtotal"/>
+                                    <field name="gst_name"/>
+                                    <field name="gst_rate"/>
+                                    <field name="gst_amount" sum="Total GST"/>
+                                    <field name="total_with_gst" sum="Grand Total"/>
+                                    <field name="currency_code"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page name="food_raw" string="Raw Food Payload">
+                            <group>
+                                <field name="food_summary" readonly="1"/>
+                                <field name="food" placeholder="Ordered food items JSON or text..."/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search View -->
+    <record id="view_food_order_payment_search" model="ir.ui.view">
+        <field name="name">food.order.payment.search</field>
+        <field name="model">food.order.payment</field>
+        <field name="arch" type="xml">
+            <search string="Food Order Payments">
+                <field name="order_id"/>
+                <field name="name"/>
+                <field name="restaurant_name"/>
+                <field name="villa_name"/>
+                <field name="food_summary" string="Food"/>
+                <field name="payment_status"/>
+                <field name="payment_mode"/>
+                <field name="customer_address"/>
+                <group>
+                    <filter string="Payment Status" name="group_by_status" context="{'group_by': 'payment_status'}"/>
+                    <filter string="Payment Mode" name="group_by_mode" context="{'group_by': 'payment_mode'}"/>
+                    <filter string="Restaurant" name="group_by_restaurant" context="{'group_by': 'restaurant_name'}"/>
+                    <filter string="Villa" name="group_by_villa" context="{'group_by': 'villa_name'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Window Action -->
+    <record id="action_food_order_payment" model="ir.actions.act_window">
+        <field name="name">Food Order Payments</field>
+        <field name="res_model">food.order.payment</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No food order payments recorded yet.
+            </p>
+        </field>
+    </record>
+
+    <!-- Menu Item under Point of Sale -> Orders -->
+    <menuitem id="menu_food_order_payment"
+              name="Food Order Payments"
+              parent="point_of_sale.menu_point_of_sale"
+              action="action_food_order_payment"
+              sequence="35"/>
+</odoo>

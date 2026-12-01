@@ -2,8 +2,7 @@
 import logging
 from odoo import http
 from odoo.http import request
-from odoo.exceptions import ValidationError, UserError
-from .api_base import json_response, cors_preflight_response, check_api_key, parse_request_body
+from .api_base import json_response, cors_preflight_response
 
 _logger = logging.getLogger(__name__)
 
@@ -127,41 +126,39 @@ class InRoomDiningApiController(http.Controller):
 
         return domain
 
-    def _is_tmpl_available_in_ird(self, tmpl, config):
-        """Checks if a specific product template is permitted in In-Room Dining POS."""
-        if not tmpl or not tmpl.exists() or not tmpl.active or not tmpl.sale_ok or not tmpl.available_in_pos:
-            return False
-        if getattr(tmpl, 'is_one_time', False):
-            return False
-        if config and 'pos_config_ids' in tmpl._fields:
-            if tmpl.pos_config_ids and config.id not in tmpl.pos_config_ids.ids:
-                return False
-        if config and config.limit_categories and config.iface_available_categ_ids:
-            allowed_cat_ids = request.env['pos.category'].sudo().search([
-                ('id', 'child_of', config.iface_available_categ_ids.ids)
-            ]).ids
-            if not any(cat.id in allowed_cat_ids for cat in tmpl.pos_categ_ids):
-                return False
-        return True
-
     def _serialize_product(self, tmpl, base_url, company, currency):
         variant = tmpl.product_variant_ids[:1]
         if not variant:
             return None
 
         taxes = tmpl.taxes_id.filtered(lambda t: not t.company_id or t.company_id == company)
-        tax_data = [{'id': t.id, 'name': t.name, 'amount': t.amount} for t in taxes]
         pos_cat = tmpl.pos_categ_ids[:1]
 
         # In Odoo 19, catalog price is list_price on template, and lst_price on product.product variant
-        unit_price = getattr(variant, 'lst_price', None) or getattr(tmpl, 'list_price', 0.0) or 0.0
+        unit_price = float(getattr(variant, 'lst_price', None) or getattr(tmpl, 'list_price', 0.0) or 0.0)
+        tax_res = taxes.compute_all(unit_price, currency, 1.0, product=variant)
+        price_excl_gst = round(float(tax_res['total_excluded']), 2)
+        price_incl_gst = round(float(tax_res['total_included']), 2)
+        gst_amount = round(price_incl_gst - price_excl_gst, 2)
+        gst_rate = round(sum(t.amount for t in taxes if t.amount_type == 'percent'), 2)
+
+        tax_data = [{
+            'id': t.id,
+            'name': t.name,
+            'amount': t.amount,
+            'price_include': bool(getattr(t, 'price_include', False)),
+        } for t in taxes]
 
         return {
             'id': variant.id,                     # product.product ID used for placing order
             'template_id': tmpl.id,
             'name': tmpl.name,
             'display_name': variant.display_name or tmpl.name,
-            'price': round(float(unit_price), 2),
+            'price': round(unit_price, 2),
+            'price_excl_gst': price_excl_gst,
+            'price_incl_gst': price_incl_gst,
+            'gst_rate': gst_rate,
+            'gst_amount': gst_amount,
             'currency_code': currency.name,
             'currency_symbol': currency.symbol,
             'pos_category_id': pos_cat.id if pos_cat else None,
@@ -320,27 +317,18 @@ class InRoomDiningApiController(http.Controller):
             return json_response(error=f"Error fetching full menu: {str(e)}", status=500)
 
     # --------------------------------------------------------------------------
-    # 4. MENU PRODUCTS (FILTERED / SEARCH / PAGINATED LIST)
+    # 4. MENU PRODUCTS (SEARCH / PAGINATED LIST)
     # --------------------------------------------------------------------------
     @http.route('/api/v1/ird/products', type='http', auth='public', methods=['GET'], csrf=False)
     def ird_products(self, **kw):
         """
-        Lists products available in In-Room Dining with search & filter options:
-        - ?category_id=X (filter by category)
+        Lists products available in In-Room Dining with search & pagination options:
         - ?search=keyword or ?name=keyword (filter by name)
         - ?limit=0 (return all products without limit)
         """
         try:
             config = request.env['pos.order'].sudo()._get_ird_pos_config()
             domain = self._get_ird_product_domain(config)
-
-            # Category filter
-            category_id = kw.get('category_id')
-            if category_id:
-                try:
-                    domain.append(('pos_categ_ids', 'in', [int(category_id)]))
-                except ValueError:
-                    pass
 
             # Search by name / keyword
             search_kw = kw.get('name') or kw.get('search')
@@ -387,230 +375,3 @@ class InRoomDiningApiController(http.Controller):
         except Exception as e:
             _logger.exception("Error in ird_products: %s", e)
             return json_response(error=f"Error fetching products: {str(e)}", status=500)
-
-    # --------------------------------------------------------------------------
-    # 5. PRODUCT DETAIL BY NAME OR ID (IN-ROOM DINING VERIFIED)
-    # --------------------------------------------------------------------------
-    @http.route([
-        '/api/v1/ird/products/detail',
-        '/api/v1/ird/products/<string:identifier>',
-    ], type='http', auth='public', methods=['GET'], csrf=False)
-    def ird_product_detail(self, identifier=None, **kw):
-        """
-        Get complete product details by ID or Name:
-        - /api/v1/ird/products/258 (Numeric ID)
-        - /api/v1/ird/products/Americano (Name)
-        - /api/v1/ird/products/detail?name=Americano or ?id=258
-        
-        Strictly verifies that the product is available in the In-Room Dining outlet.
-        """
-        try:
-            lookup = (identifier or kw.get('name') or kw.get('id') or kw.get('identifier') or '').strip()
-            if not lookup:
-                return json_response(
-                    error="Missing product identifier. Provide ID or Product Name in URL path or query params (?name=... / ?id=...).",
-                    status=400
-                )
-
-            config = request.env['pos.order'].sudo()._get_ird_pos_config()
-            base_url = request.httprequest.host_url.rstrip('/')
-            company = config.company_id if config else request.env.company
-            currency = company.currency_id
-
-            tmpl = None
-
-            if lookup.isdigit():
-                # 1. Lookup by numeric ID (Try product.product first, then product.template)
-                variant = request.env['product.product'].sudo().browse(int(lookup))
-                if variant.exists():
-                    tmpl = variant.product_tmpl_id
-                else:
-                    candidate_tmpl = request.env['product.template'].sudo().browse(int(lookup))
-                    if candidate_tmpl.exists():
-                        tmpl = candidate_tmpl
-            else:
-                # 2. Lookup by Name (Case-insensitive)
-                # Try exact match first
-                tmpl = request.env['product.template'].sudo().search([
-                    ('name', '=ilike', lookup),
-                    ('active', '=', True),
-                ], limit=1)
-
-                # Fallback to substring match if exact match not found
-                if not tmpl:
-                    tmpl = request.env['product.template'].sudo().search([
-                        ('name', 'ilike', lookup),
-                        ('active', '=', True),
-                    ], limit=1)
-
-            if not tmpl or not tmpl.exists():
-                return json_response(error=f"Product '{lookup}' not found.", status=404)
-
-            # Check if the product is available in the In-Room Dining POS outlet
-            if not self._is_tmpl_available_in_ird(tmpl, config):
-                outlet_name = config.name if config else 'In Room Dining'
-                return json_response(
-                    error=f"Product '{tmpl.name}' exists in catalog but is NOT available in the '{outlet_name}' outlet.",
-                    status=403
-                )
-
-            data = self._serialize_product(tmpl, base_url, company, currency)
-            return json_response(
-                data=data,
-                message=f"Product '{tmpl.name}' details fetched successfully"
-            )
-        except Exception as e:
-            _logger.exception("Error in ird_product_detail: %s", e)
-            return json_response(error=f"Error fetching product detail: {str(e)}", status=500)
-
-    # --------------------------------------------------------------------------
-    # 6. PLACE GUEST FOOD ORDER (ROOM / VILLA)
-    # --------------------------------------------------------------------------
-    @http.route('/api/v1/ird/orders', type='http', auth='public', methods=['POST'], csrf=False)
-    def ird_create_order(self, **kw):
-        if not check_api_key(request):
-            return json_response(error="Unauthorized. Invalid or missing API key.", status=401)
-
-        payload = parse_request_body(request)
-        if not payload:
-            return json_response(error="Empty or invalid JSON body.", status=400)
-
-        # Validate room/villa number
-        room_number = payload.get('room_number')
-        if not room_number or not str(room_number).strip():
-            return json_response(
-                error="Missing required field 'room_number' (e.g. 'Room 304' or 'Villa 5').",
-                status=400
-            )
-
-        # Validate items
-        items = payload.get('items')
-        if not items or not isinstance(items, list):
-            return json_response(
-                error="Missing or invalid 'items' list. Provide at least one item: [{'product_id': X, 'qty': 1}].",
-                status=400
-            )
-
-        try:
-            order = request.env['pos.order'].sudo().create_guest_order(payload)
-        except (ValidationError, UserError) as e:
-            return json_response(error=str(e), status=400)
-        except Exception as e:
-            _logger.exception("Error creating In-Room Dining order: %s", e)
-            return json_response(error="Internal server error creating order. Please contact reception.", status=500)
-
-        currency = order.currency_id
-        kitchen_status = getattr(order, 'kitchen_state', 'pending') or 'pending'
-        status_labels = {
-            'pending': 'Waiting',
-            'preparing': 'Preparing',
-            'ready_to_serve': 'Ready to Serve',
-            'done': 'Served',
-        }
-
-        res_data = {
-            'order_id': order.id,
-            'order_reference': order.name,
-            'room_number': order.room_number,
-            'guest_name': order.guest_name,
-            'guest_phone': order.guest_phone,
-            'amount_untaxed': round(order.amount_total - order.amount_tax, 2),
-            'amount_tax': round(order.amount_tax, 2),
-            'amount_total': round(order.amount_total, 2),
-            'currency_code': currency.name,
-            'currency_symbol': currency.symbol,
-            'kitchen_status': kitchen_status,
-            'kitchen_status_label': status_labels.get(kitchen_status, 'Waiting'),
-            'created_at': order.create_date.strftime('%Y-%m-%d %H:%M:%S') if order.create_date else None,
-            'items_count': len(order.lines),
-        }
-
-        return json_response(
-            data=res_data,
-            status=201,
-            message=f"Order placed successfully for {order.room_number}. Sent to kitchen display."
-        )
-
-    # --------------------------------------------------------------------------
-    # 7. GET ORDER STATUS & DETAILS
-    # --------------------------------------------------------------------------
-    @http.route('/api/v1/ird/orders/<string:order_identifier>', type='http', auth='public', methods=['GET'], csrf=False)
-    def ird_get_order(self, order_identifier, **kw):
-        domain = []
-        if order_identifier.isdigit():
-            domain = [('id', '=', int(order_identifier))]
-        else:
-            domain = ['|', ('name', '=', order_identifier), ('app_order_ref', '=', order_identifier)]
-
-        order = request.env['pos.order'].sudo().search(domain, limit=1)
-        if not order:
-            return json_response(error=f"Order '{order_identifier}' not found.", status=404)
-
-        currency = order.currency_id
-        kitchen_status = getattr(order, 'kitchen_state', 'pending') or 'pending'
-        status_labels = {
-            'pending': 'Waiting',
-            'preparing': 'Preparing',
-            'ready_to_serve': 'Ready to Serve',
-            'done': 'Served',
-        }
-
-        lines_data = []
-        for line in order.lines:
-            lines_data.append({
-                'id': line.id,
-                'product_id': line.product_id.id,
-                'name': line.product_id.name,
-                'qty': line.qty,
-                'price_unit': line.price_unit,
-                'price_subtotal': round(line.price_subtotal, 2),
-                'note': getattr(line, 'guest_note', '') or line.customer_note or '',
-            })
-
-        data = {
-            'order_id': order.id,
-            'order_reference': order.name,
-            'room_number': order.room_number,
-            'guest_name': order.guest_name,
-            'guest_phone': order.guest_phone,
-            'notes': order.guest_notes or '',
-            'amount_untaxed': round(order.amount_total - order.amount_tax, 2),
-            'amount_tax': round(order.amount_tax, 2),
-            'amount_total': round(order.amount_total, 2),
-            'currency_code': currency.name,
-            'currency_symbol': currency.symbol,
-            'kitchen_status': kitchen_status,
-            'kitchen_status_label': status_labels.get(kitchen_status, 'Waiting'),
-            'bill_printed': getattr(order, 'bill_printed', False),
-            'pos_state': order.state,
-            'created_at': order.create_date.strftime('%Y-%m-%d %H:%M:%S') if order.create_date else None,
-            'items': lines_data,
-        }
-
-        return json_response(data=data, message="Order retrieved successfully")
-
-    # --------------------------------------------------------------------------
-    # 8. LIST CONFIGURED ROOMS / VILLAS (CONVENIENCE)
-    # --------------------------------------------------------------------------
-    @http.route('/api/v1/ird/rooms', type='http', auth='public', methods=['GET'], csrf=False)
-    def ird_rooms(self, **kw):
-        rooms = []
-        if 'restaurant.table' in request.env:
-            tables = request.env['restaurant.table'].sudo().search([('active', '=', True)], order='table_number asc')
-            for t in tables:
-                rooms.append({
-                    'id': t.id,
-                    'number': t.table_number,
-                    'display_name': f"Room {t.table_number}",
-                    'floor_name': t.floor_id.name if t.floor_id else 'Main',
-                    'seats': t.seats,
-                })
-
-        return json_response(
-            data={
-                'predefined_rooms': rooms,
-                'allow_custom_room': True,
-                'helper_text': 'Guests can choose from predefined rooms or type any Room or Villa number (e.g. Room 204, Villa 7).'
-            },
-            message="Rooms list fetched successfully"
-        )
