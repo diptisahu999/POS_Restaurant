@@ -402,17 +402,24 @@ class FoodOrderPayment(models.Model):
     def _resolve_pos_product(self, item, create_fallback=True, config=None):
         Product = self.env['product.product'].sudo()
         Template = self.env['product.template'].sudo()
+        name = str(item.get('name') or item.get('display_name') or '').strip()
 
         def _valid(prod):
             return self._is_product_loaded_in_pos(prod, config) if config else (
                 prod.exists() and prod.active and prod.available_in_pos
             )
 
+        def _matches_name(prod):
+            if not name:
+                return True
+            lname = name.lower()
+            return lname in (prod.name or '').lower() or lname in (prod.display_name or '').lower()
+
         item_id = item.get('id')
         if item_id not in (None, '', False):
             try:
                 prod = Product.browse(int(item_id))
-                if _valid(prod):
+                if _valid(prod) and _matches_name(prod):
                     return prod
             except (TypeError, ValueError):
                 pass
@@ -423,7 +430,7 @@ class FoodOrderPayment(models.Model):
                 tmpl = Template.browse(int(tmpl_id))
                 if tmpl.exists() and tmpl.product_variant_ids:
                     cand = tmpl.product_variant_ids[:1]
-                    if _valid(cand):
+                    if _valid(cand) and _matches_name(cand):
                         return cand
             except (TypeError, ValueError):
                 pass
@@ -433,19 +440,27 @@ class FoodOrderPayment(models.Model):
                 tmpl = Template.browse(int(item_id))
                 if tmpl.exists() and tmpl.product_variant_ids:
                     cand = tmpl.product_variant_ids[:1]
-                    if _valid(cand):
+                    if _valid(cand) and _matches_name(cand):
                         return cand
             except (TypeError, ValueError):
                 pass
 
-        name = str(item.get('name') or item.get('display_name') or '').strip()
         if name:
-            prod = Product.search(
-                [('name', '=ilike', name)] + self._get_pos_product_domain(config),
-                limit=1,
-            )
+            pos_domain = self._get_pos_product_domain(config)
+            prod = Product.search([('name', '=ilike', name)] + pos_domain, limit=1)
             if prod:
                 return prod
+            prod = Product.search([('name', 'ilike', name)] + pos_domain, limit=1)
+            if prod:
+                return prod
+
+        if item_id not in (None, '', False):
+            try:
+                prod = Product.browse(int(item_id))
+                if _valid(prod):
+                    return prod
+            except (TypeError, ValueError):
+                pass
 
         if not create_fallback:
             return Product.browse()
@@ -689,9 +704,24 @@ class FoodOrderPayment(models.Model):
             with self.env.cr.savepoint():
                 if self.villa_name and not order.table_id and 'table_stand_number' in order._fields and not order.table_stand_number:
                     order.write({'table_stand_number': self.villa_name})
-                order._print_to_kitchen_network_printers()
-                self.with_context(skip_pos_sync=True).write({'kitchen_printer_sent': True})
-            return True
+                res = order._print_to_kitchen_network_printers()
+                log_count = 0
+                if 'pos.kitchen.printer.log' in self.env:
+                    log_count = self.env['pos.kitchen.printer.log'].sudo().search_count([
+                        ('order_id', '=', order.id),
+                    ])
+                if log_count > 0:
+                    self.with_context(skip_pos_sync=True).write({'kitchen_printer_sent': True})
+                    return True
+                _logger.info(
+                    "Order %s (%s) dispatched to kitchen printer with 0 matching printer logs (items=%s, result=%s). "
+                    "Assign the product(s) or their category to a network printer in Kitchen Printer -> Printers Configuration.",
+                    self.order_id or self.name,
+                    order.name,
+                    [(l.product_id.id, l.product_id.display_name) for l in order.lines],
+                    res,
+                )
+                return False
         except Exception as e:
             _logger.warning("Failed to dispatch order %s to kitchen printer: %s", order.name, e)
             return False
