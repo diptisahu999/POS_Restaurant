@@ -142,15 +142,15 @@ class FoodOrderPayment(models.Model):
         return [entry for entry in data if isinstance(entry, dict)]
 
     @api.model
-    def _compute_item_tax_details(self, entry, currency=None, company=None):
+    def _compute_item_tax_details(self, entry, currency=None, company=None, config=None):
         """Calculate product-wise GST rate, GST amount, subtotal, and total with GST.
 
         When taxes/GST are not supplied in `entry`, fetches the product from Odoo
         and calculates GST from its configured `taxes_id`.
         """
-        company = company or self.env.company
+        company = company or (config.company_id if config and config.company_id else self.env.company)
         currency = currency or company.currency_id
-        product = self._resolve_pos_product(entry, create_fallback=False)
+        product = self._resolve_pos_product(entry, create_fallback=False, config=config)
 
         if 'price' in entry and entry.get('price') not in (None, ''):
             try:
@@ -158,7 +158,11 @@ class FoodOrderPayment(models.Model):
             except (TypeError, ValueError):
                 price_val = 0.0
         elif product:
-            price_val = float(product.lst_price or 0.0)
+            price_val = float(
+                getattr(product, 'lst_price', None)
+                or getattr(product.product_tmpl_id, 'list_price', 0.0)
+                or 0.0
+            )
         else:
             price_val = 0.0
 
@@ -274,7 +278,7 @@ class FoodOrderPayment(models.Model):
         }
 
     @api.model
-    def _build_food_line_commands(self, raw_food, currency=None, company=None):
+    def _build_food_line_commands(self, raw_food, currency=None, company=None, config=None):
         """Build One2many commands to sync food.order.payment.line from food JSON."""
         commands = [(5, 0, 0)]
         for entry in self._parse_food_items(raw_food):
@@ -284,7 +288,7 @@ class FoodOrderPayment(models.Model):
             except (TypeError, ValueError):
                 item_id_int = 0
 
-            tax_info = self._compute_item_tax_details(entry, currency=currency, company=company)
+            tax_info = self._compute_item_tax_details(entry, currency=currency, company=company, config=config)
             name_val = str(entry.get('name') or entry.get('display_name') or f"Item #{item_id_int or '?'}").strip()
 
             commands.append((0, 0, {
@@ -337,20 +341,53 @@ class FoodOrderPayment(models.Model):
     # --------------------------------------------------------------------------
     # POS ORDER SYNC (ADDS ENTRY ROW IN POS UI ORDERS SCREEN)
     # --------------------------------------------------------------------------
-    def _resolve_pos_config(self, config_id=None):
+    @api.model
+    def _resolve_config_by_name_or_id(self, restaurant_name=None, config_id=None):
         PosConfig = self.env['pos.config'].sudo()
-        if config_id:
+        if config_id not in (None, '', False):
             cfg = PosConfig.browse(int(config_id))
             if cfg.exists():
                 return cfg
-        if self.restaurant_name:
-            cfg = PosConfig.search([('name', '=ilike', self.restaurant_name.strip())], limit=1)
+            raise ValidationError(_("POS outlet with ID %s not found.") % config_id)
+        if restaurant_name:
+            name_str = str(restaurant_name).strip()
+            cfg = PosConfig.search([('name', '=ilike', name_str)], limit=1)
             if cfg:
                 return cfg
-            cfg = PosConfig.search([('name', 'ilike', self.restaurant_name.strip())], limit=1)
+            cfg = PosConfig.search([('name', 'ilike', name_str)], limit=1)
             if cfg:
                 return cfg
         return self.env['pos.order'].sudo()._get_ird_pos_config()
+
+    def _resolve_pos_config(self, config_id=None):
+        return self._resolve_config_by_name_or_id(
+            restaurant_name=self.restaurant_name,
+            config_id=config_id,
+        )
+
+    @api.model
+    def _validate_food_items_for_config(self, items, config):
+        """Ensure every structured food item exists and is available in the target POS outlet."""
+        if not config or not items:
+            return True
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            prod = self._resolve_pos_product(item, create_fallback=False, config=config)
+            if prod:
+                continue
+            catalog_prod = self._resolve_pos_product(item, create_fallback=False, config=None)
+            if catalog_prod:
+                raise ValidationError(
+                    _("Product '%s' is not available in '%s' outlet.")
+                    % (catalog_prod.display_name, config.name)
+                )
+            item_label = item.get('name') or item.get('display_name') or item.get('id') or 'Unknown'
+            raise ValidationError(
+                _("Product '%s' (ID: %s) not found or not available in '%s' outlet.")
+                % (item_label, item.get('id') or '-', config.name)
+            )
+        return True
 
     def _resolve_pos_table(self, config, villa_name):
         if not config or not config.module_pos_restaurant or not villa_name or 'restaurant.table' not in self.env:
@@ -372,32 +409,52 @@ class FoodOrderPayment(models.Model):
 
     def _get_pos_product_domain(self, config):
         Product = self.env['product.product'].sudo()
-        if not config:
-            return [('active', '=', True), ('available_in_pos', '=', True)]
-        try:
-            return Product._load_pos_data_domain({}, config)
-        except Exception:
-            domain = [('active', '=', True), ('available_in_pos', '=', True)]
-            if 'is_one_time' in Product._fields:
-                domain.append(('is_one_time', '=', False))
-            if 'pos_config_ids' in Product._fields:
-                domain.extend(['|', ('pos_config_ids', '=', False), ('pos_config_ids', 'in', [config.id])])
+        domain = [
+            ('active', '=', True),
+            ('sale_ok', '=', True),
+            ('available_in_pos', '=', True),
+            '|', ('default_code', '=', False), ('default_code', '!=', 'API_FOOD_ITEM'),
+        ]
+        if 'is_one_time' in Product._fields:
+            domain.append(('is_one_time', '=', False))
+        if config:
+            if config.company_id:
+                domain.extend(['|', ('company_id', '=', False), ('company_id', '=', config.company_id.id)])
+            if 'pos_config_ids' in self.env['product.template']._fields:
+                domain.extend([
+                    '|',
+                    ('product_tmpl_id.pos_config_ids', '=', False),
+                    ('product_tmpl_id.pos_config_ids', 'in', [config.id]),
+                ])
             if config.limit_categories and config.iface_available_categ_ids:
                 allowed_cat_ids = self.env['pos.category'].sudo().search([
                     ('id', 'child_of', config.iface_available_categ_ids.ids)
                 ]).ids
-                domain.append(('pos_categ_ids', 'in', allowed_cat_ids))
-            return domain
+                domain.append(('product_tmpl_id.pos_categ_ids', 'in', allowed_cat_ids))
+        return domain
 
     def _is_product_loaded_in_pos(self, product, config):
-        if not product or not product.exists() or not product.active or not product.available_in_pos:
+        if not product or not product.exists() or not product.active:
             return False
-        if getattr(product.product_tmpl_id, 'is_one_time', False):
+        if product.default_code == 'API_FOOD_ITEM':
             return False
-        if not config:
-            return True
-        pos_domain = self._get_pos_product_domain(config)
-        return bool(self.env['product.product'].sudo().search_count([('id', '=', product.id)] + pos_domain))
+        tmpl = product.product_tmpl_id
+        if not tmpl or not tmpl.exists() or not tmpl.active or not tmpl.sale_ok or not tmpl.available_in_pos:
+            return False
+        if getattr(tmpl, 'is_one_time', False):
+            return False
+        if config:
+            if config.company_id and tmpl.company_id and tmpl.company_id != config.company_id:
+                return False
+            if 'pos_config_ids' in tmpl._fields and tmpl.pos_config_ids and config.id not in tmpl.pos_config_ids.ids:
+                return False
+            if config.limit_categories and config.iface_available_categ_ids:
+                allowed_cat_ids = self.env['pos.category'].sudo().search([
+                    ('id', 'child_of', config.iface_available_categ_ids.ids)
+                ]).ids
+                if not any(cat.id in allowed_cat_ids for cat in tmpl.pos_categ_ids):
+                    return False
+        return True
 
     def _resolve_pos_product(self, item, create_fallback=True, config=None):
         Product = self.env['product.product'].sudo()
@@ -450,17 +507,6 @@ class FoodOrderPayment(models.Model):
             prod = Product.search([('name', '=ilike', name)] + pos_domain, limit=1)
             if prod:
                 return prod
-            prod = Product.search([('name', 'ilike', name)] + pos_domain, limit=1)
-            if prod:
-                return prod
-
-        if item_id not in (None, '', False):
-            try:
-                prod = Product.browse(int(item_id))
-                if _valid(prod):
-                    return prod
-            except (TypeError, ValueError):
-                pass
 
         if not create_fallback:
             return Product.browse()
@@ -522,7 +568,7 @@ class FoodOrderPayment(models.Model):
 
         if items:
             for item in items:
-                tax_info = self._compute_item_tax_details(item, currency=currency, company=company)
+                tax_info = self._compute_item_tax_details(item, currency=currency, company=company, config=order.config_id)
                 product = self._resolve_pos_product(item, create_fallback=True, config=order.config_id)
                 item_name = str(item.get('name') or item.get('display_name') or product.display_name).strip()
                 item_note = str(item.get('note') or '').strip()
@@ -854,8 +900,17 @@ class FoodOrderPayment(models.Model):
                 vals['order_id'] = str(vals['order_id']).strip()
                 reserved_order_ids.add(vals['order_id'])
             if 'food' in vals and 'food_line_ids' not in vals:
-                company = self.env['res.company'].browse(vals['company_id']) if vals.get('company_id') else self.env.company
-                vals['food_line_ids'] = self._build_food_line_commands(vals.get('food'), currency=company.currency_id)
+                cfg = self._resolve_config_by_name_or_id(
+                    restaurant_name=vals.get('restaurant_name'),
+                    config_id=self.env.context.get('ird_pos_config_id'),
+                )
+                company = self.env['res.company'].browse(vals['company_id']) if vals.get('company_id') else (cfg.company_id if cfg else self.env.company)
+                vals['food_line_ids'] = self._build_food_line_commands(
+                    vals.get('food'),
+                    currency=company.currency_id,
+                    company=company,
+                    config=cfg,
+                )
         records = super().create(vals_list)
         if not self.env.context.get('skip_pos_sync'):
             for rec in records:
@@ -867,7 +922,16 @@ class FoodOrderPayment(models.Model):
         if 'food' in vals and 'food_line_ids' not in vals:
             for rec in self:
                 rec_vals = dict(vals)
-                rec_vals['food_line_ids'] = self._build_food_line_commands(vals.get('food'), currency=rec.currency_id)
+                cfg = rec.pos_order_id.config_id or rec._resolve_config_by_name_or_id(
+                    restaurant_name=vals.get('restaurant_name') or rec.restaurant_name,
+                    config_id=self.env.context.get('ird_pos_config_id'),
+                )
+                rec_vals['food_line_ids'] = self._build_food_line_commands(
+                    vals.get('food'),
+                    currency=rec.currency_id,
+                    company=rec.company_id,
+                    config=cfg,
+                )
                 super(FoodOrderPayment, rec).write(rec_vals)
         else:
             super().write(vals)
@@ -896,11 +960,17 @@ class FoodOrderPayment(models.Model):
                 if isinstance(parsed, dict):
                     parsed = [parsed]
                 if isinstance(parsed, list):
+                    cfg = self.pos_order_id.config_id or self._resolve_config_by_name_or_id(restaurant_name=self.restaurant_name)
                     enriched = []
                     for item in parsed:
                         if isinstance(item, dict):
                             item_copy = dict(item)
-                            tax_info = self._compute_item_tax_details(item_copy, currency=self.currency_id, company=self.company_id)
+                            tax_info = self._compute_item_tax_details(
+                                item_copy,
+                                currency=self.currency_id,
+                                company=self.company_id,
+                                config=cfg,
+                            )
                             item_copy.setdefault('qty', tax_info['qty'])
                             if tax_info['template_id'] and not item_copy.get('template_id'):
                                 item_copy['template_id'] = tax_info['template_id']

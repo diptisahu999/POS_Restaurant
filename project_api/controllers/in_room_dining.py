@@ -105,6 +105,7 @@ class InRoomDiningApiController(http.Controller):
             ('available_in_pos', '=', True),
             ('sale_ok', '=', True),
             ('active', '=', True),
+            '|', ('default_code', '=', False), ('default_code', '!=', 'API_FOOD_ITEM'),
         ]
         # Exclude one-time bill products from custom_pos
         if 'is_one_time' in request.env['product.template']._fields:

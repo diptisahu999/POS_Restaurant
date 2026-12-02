@@ -125,12 +125,37 @@ class FoodOrderPaymentController(http.Controller):
         elif is_create:
             raise ValidationError("Missing required field 'food'.")
 
+        found_cfg, cfg_val = self._get_first_present(payload, ('pos_config_id', 'config_id'))
+        cfg_id_int = None
+        if found_cfg and cfg_val not in (None, '', False):
+            try:
+                cfg_id_int = int(cfg_val)
+            except (TypeError, ValueError):
+                raise ValidationError("Invalid 'pos_config_id'. Must be numeric.")
+
+        target_rest = vals.get('restaurant_name') or (existing_record.restaurant_name if existing_record else None)
+        target_config = Payment._resolve_config_by_name_or_id(
+            restaurant_name=target_rest,
+            config_id=cfg_id_int,
+        )
+        if is_create and target_config and target_config.company_id:
+            vals['company_id'] = target_config.company_id.id
+
+        if structured_food_items and target_config:
+            Payment._validate_food_items_for_config(structured_food_items, target_config)
+
         found_amount, amount_val = self._get_first_present(payload, ('total_amount', 'total amount'))
         if found_amount:
             vals['total_amount'] = self._parse_amount(amount_val)
         elif structured_food_items:
+            target_company = target_config.company_id if target_config and target_config.company_id else request.env.company
             computed_total = sum(
-                Payment._compute_item_tax_details(item)['total_with_gst']
+                Payment._compute_item_tax_details(
+                    item,
+                    currency=target_company.currency_id,
+                    company=target_company,
+                    config=target_config,
+                )['total_with_gst']
                 for item in structured_food_items
             )
             vals['total_amount'] = round(computed_total, 2)
