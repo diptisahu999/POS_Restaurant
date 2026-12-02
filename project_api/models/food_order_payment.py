@@ -791,12 +791,38 @@ class FoodOrderPayment(models.Model):
 
         return False
 
+    @api.model
+    def _generate_unique_order_id(self, reserved=None):
+        """Generate a sequential unique external order_id (e.g. ORD-1001, ORD-1002)."""
+        reserved = reserved if reserved is not None else set()
+        existing = self.sudo().search([('order_id', '=like', 'ORD-%')])
+        max_num = 1000
+        for rec in existing:
+            suffix = (rec.order_id or '')[4:].strip()
+            if suffix.isdigit():
+                val = int(suffix)
+                if val > max_num:
+                    max_num = val
+        next_num = max_num + 1
+        while True:
+            candidate = f"ORD-{next_num}"
+            if candidate not in reserved and not self.sudo().search([('order_id', '=', candidate)], limit=1):
+                reserved.add(candidate)
+                return candidate
+            next_num += 1
+
     @api.model_create_multi
     def create(self, vals_list):
         date_str = datetime.now().strftime('%Y%m%d')
+        reserved_order_ids = set()
         for vals in vals_list:
             if not vals.get('name') or vals.get('name') == 'New':
                 vals['name'] = f"FOP-{date_str}-{random.randint(1000, 9999)}"
+            if not vals.get('order_id') or not str(vals.get('order_id')).strip():
+                vals['order_id'] = self._generate_unique_order_id(reserved=reserved_order_ids)
+            else:
+                vals['order_id'] = str(vals['order_id']).strip()
+                reserved_order_ids.add(vals['order_id'])
             if 'food' in vals and 'food_line_ids' not in vals:
                 company = self.env['res.company'].browse(vals['company_id']) if vals.get('company_id') else self.env.company
                 vals['food_line_ids'] = self._build_food_line_commands(vals.get('food'), currency=company.currency_id)

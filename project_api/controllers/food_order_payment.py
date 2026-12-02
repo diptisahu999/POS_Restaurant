@@ -84,28 +84,27 @@ class FoodOrderPaymentController(http.Controller):
         found_ext_order, ext_order_val = self._get_first_present(payload, ('order_id',))
         if found_ext_order:
             ext_order_str = (str(ext_order_val) if ext_order_val is not None else '').strip()
-            if not ext_order_str:
-                raise ValidationError("Field 'order_id' cannot be empty.")
-            if is_create:
-                dup = Payment.search([('order_id', '=', ext_order_str)], limit=1)
-                if dup:
-                    raise UserError(f"DUPLICATE_ORDER_ID:Order ID '{ext_order_str}' already exists.")
-                vals['order_id'] = ext_order_str
-            elif existing_record:
-                if existing_record.order_id and existing_record.order_id != ext_order_str:
-                    raise ValidationError(
-                        f"Order ID mismatch: record has order_id '{existing_record.order_id}', got '{ext_order_str}'."
-                    )
-                if not existing_record.order_id:
-                    dup = Payment.search([
-                        ('order_id', '=', ext_order_str),
-                        ('id', '!=', existing_record.id),
-                    ], limit=1)
+            if ext_order_str:
+                if is_create:
+                    dup = Payment.search([('order_id', '=', ext_order_str)], limit=1)
                     if dup:
                         raise UserError(f"DUPLICATE_ORDER_ID:Order ID '{ext_order_str}' already exists.")
                     vals['order_id'] = ext_order_str
-        elif is_create:
-            raise ValidationError("Missing required field 'order_id'.")
+                elif existing_record:
+                    if existing_record.order_id and existing_record.order_id != ext_order_str:
+                        raise ValidationError(
+                            f"Order ID mismatch: record has order_id '{existing_record.order_id}', got '{ext_order_str}'."
+                        )
+                    if not existing_record.order_id:
+                        dup = Payment.search([
+                            ('order_id', '=', ext_order_str),
+                            ('id', '!=', existing_record.id),
+                        ], limit=1)
+                        if dup:
+                            raise UserError(f"DUPLICATE_ORDER_ID:Order ID '{ext_order_str}' already exists.")
+                        vals['order_id'] = ext_order_str
+            elif not is_create:
+                raise ValidationError("Field 'order_id' cannot be empty.")
 
         found_rest, rest_val = self._get_first_present(payload, ('restaurant_name', 'resturant_name'))
         if found_rest:
