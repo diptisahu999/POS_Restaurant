@@ -372,7 +372,7 @@ class FoodOrderPayment(models.Model):
 
     @api.model
     def _validate_food_items_for_config(self, items, config):
-        """Ensure every food item exists and is available in the target POS outlet."""
+        """Ensure every food item exists, matches its ID/name, and is available in the target POS outlet."""
         if not config or not items:
             return True
         for item in items:
@@ -383,13 +383,25 @@ class FoodOrderPayment(models.Model):
             prod = self._resolve_pos_product(item, create_fallback=False, config=config)
             if prod:
                 continue
+
+            has_id = item.get('id') not in (None, '', False) or item.get('template_id') not in (None, '', False)
+            item_name = str(item.get('name') or item.get('display_name') or '').strip()
+            if has_id and item_name:
+                item_without_name = {k: v for k, v in item.items() if k not in ('name', 'display_name')}
+                id_prod = self._resolve_pos_product(item_without_name, create_fallback=False, config=config)
+                if id_prod:
+                    raise ValidationError(
+                        _("Food item name '%s' does not match product ID %s ('%s').")
+                        % (item_name, item.get('id') or item.get('template_id'), id_prod.display_name)
+                    )
+
             catalog_prod = self._resolve_pos_product(item, create_fallback=False, config=None)
             if catalog_prod:
                 raise ValidationError(
                     _("Product '%s' is not available in '%s' outlet.")
                     % (catalog_prod.display_name, config.name)
                 )
-            item_label = item.get('name') or item.get('display_name') or item.get('id') or 'Unknown'
+            item_label = item_name or item.get('id') or 'Unknown'
             raise ValidationError(
                 _("Product '%s' (ID: %s) not found or not available in '%s' outlet.")
                 % (item_label, item.get('id') or '-', config.name)
@@ -480,10 +492,18 @@ class FoodOrderPayment(models.Model):
             )
 
         def _matches_name(prod):
+            if 'name' in item and item.get('name') not in (None, False) and not name:
+                return False
             if not name:
                 return True
             lname = name.lower()
-            return lname in (prod.name or '').lower() or lname in (prod.display_name or '').lower()
+            candidates = {
+                (prod.name or '').strip().lower(),
+                (prod.display_name or '').strip().lower(),
+                (prod.product_tmpl_id.name or '').strip().lower(),
+            }
+            candidates.discard('')
+            return lname in candidates
 
         item_id = item.get('id')
         tmpl_id = item.get('template_id')
@@ -492,15 +512,18 @@ class FoodOrderPayment(models.Model):
             or tmpl_id not in (None, '', False)
         )
 
+        item_id_product_exists = False
         if item_id not in (None, '', False):
             try:
                 prod = Product.browse(int(item_id))
+                item_id_product_exists = prod.exists()
                 if _valid(prod) and _matches_name(prod):
-                    return prod
+                    if tmpl_id in (None, '', False) or prod.product_tmpl_id.id == int(tmpl_id):
+                        return prod
             except (TypeError, ValueError):
                 pass
 
-        if tmpl_id not in (None, '', False):
+        if tmpl_id not in (None, '', False) and not item_id_product_exists:
             try:
                 tmpl = Template.browse(int(tmpl_id))
                 if tmpl.exists() and tmpl.product_variant_ids:
@@ -510,7 +533,7 @@ class FoodOrderPayment(models.Model):
             except (TypeError, ValueError):
                 pass
 
-        if item_id not in (None, '', False) and not tmpl_id:
+        if item_id not in (None, '', False) and not tmpl_id and not item_id_product_exists:
             try:
                 tmpl = Template.browse(int(item_id))
                 if tmpl.exists() and tmpl.product_variant_ids:
