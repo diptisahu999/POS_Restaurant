@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
     "name": "In-Room Dining API (project_api)",
-    "description": "Postman Collection for Odoo 19 In-Room Dining Menu & Food Order Payment APIs.\n\nIncludes endpoints for:\n- Hotel & Outlet System Info\n- All Products Flat List & Name Search\n- Food Order Payment (POST, PUT, GET by order_id, List)",
+    "description": "Postman Collection for Odoo 19 In-Room Dining Menu & Food Order Payment APIs.\n\nIncludes endpoints for:\n- Hotel & Outlet System Info\n- Menu Categories (filtered for In-Room Dining outlet)\n- Full Menu Page (Categories with nested Products + All Products list)\n- All Products Flat List & Name Search\n- Food Order Payment (POST, PUT, GET by order_id, List)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -52,7 +52,63 @@
       "response": []
     },
     {
-      "name": "2. Get All Products (Flat List)",
+      "name": "2. Get Menu Categories (In-Room Dining)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/categories",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "categories"
+          ]
+        },
+        "description": "Returns only categories that are active and have products available in the In-Room Dining POS outlet."
+      },
+      "response": []
+    },
+    {
+      "name": "3. Get Full Menu Page (Categories + Products)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/ird/menu",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "ird",
+            "menu"
+          ]
+        },
+        "description": "RECOMMENDED FOR APP MENU PAGE: Returns all In-Room Dining categories with their nested products in a single call, plus a flat all_products list for fast local search."
+      },
+      "response": []
+    },
+    {
+      "name": "4. Get All Products (Flat List)",
       "request": {
         "method": "GET",
         "header": [
@@ -87,7 +143,7 @@
       "response": []
     },
     {
-      "name": "3. Search Products by Name",
+      "name": "5. Search Products by Name",
       "request": {
         "method": "GET",
         "header": [
@@ -122,7 +178,7 @@
       "response": []
     },
     {
-      "name": "4. Create Food Order Payment (POST)",
+      "name": "6. Create Food Order Payment (POST)",
       "event": [
         {
           "listen": "test",
@@ -174,7 +230,7 @@
       "response": []
     },
     {
-      "name": "5. Update Food Order Payment (PUT)",
+      "name": "7. Update Food Order Payment (PUT)",
       "request": {
         "method": "PUT",
         "header": [
@@ -210,7 +266,7 @@
       "response": []
     },
     {
-      "name": "6. Get Food Order Payment by Order ID (GET)",
+      "name": "8. Get Food Order Payment by Order ID (GET)",
       "request": {
         "method": "GET",
         "header": [
@@ -238,7 +294,7 @@
       "response": []
     },
     {
-      "name": "7. List Food Order Payments (GET)",
+      "name": "9. List Food Order Payments (GET)",
       "request": {
         "method": "GET",
         "header": [

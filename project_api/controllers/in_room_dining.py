@@ -80,8 +80,8 @@ class InRoomDiningApiController(http.Controller):
     # --------------------------------------------------------------------------
     # 1. HOTEL / OUTLET INFO
     # --------------------------------------------------------------------------
-    def _resolve_outlet_config(self, kw):
-        """Resolve POS config by optional pos_outlet_name/pos_config_id query params, or default IRD outlet."""
+    def _extract_outlet_filter(self, kw):
+        """Extract optional pos_outlet_name and numeric pos_config_id from query params."""
         outlet_name = (
             kw.get('pos_outlet_name')
             or kw.get('restaurant_name')
@@ -95,6 +95,11 @@ class InRoomDiningApiController(http.Controller):
                 config_id = int(raw_config_id)
             except (TypeError, ValueError):
                 raise ValidationError("Invalid 'pos_config_id'. Must be numeric.")
+        return outlet_name, config_id
+
+    def _resolve_outlet_config(self, kw):
+        """Resolve POS config by optional pos_outlet_name/pos_config_id query params, or default IRD outlet."""
+        outlet_name, config_id = self._extract_outlet_filter(kw)
         if outlet_name or config_id is not None:
             return request.env['food.order.payment'].sudo()._resolve_config_by_name_or_id(
                 restaurant_name=outlet_name or None,
@@ -103,19 +108,42 @@ class InRoomDiningApiController(http.Controller):
             )
         return request.env['pos.order'].sudo()._get_ird_pos_config()
 
+    def _serialize_pos_outlet(self, cfg, default_config=None):
+        cfg_company = cfg.company_id or request.env.company
+        cfg_currency = cfg_company.currency_id
+        return {
+            'id': cfg.id,
+            'pos_config_id': cfg.id,
+            'name': cfg.name,
+            'pos_outlet_name': cfg.name,
+            'company_id': cfg_company.id if cfg_company else False,
+            'company_name': cfg_company.name if cfg_company else '',
+            'currency_code': cfg_currency.name,
+            'currency_symbol': cfg_currency.symbol,
+            'is_default_ird': bool(default_config and cfg.id == default_config.id),
+        }
+
     @http.route('/api/v1/ird/info', type='http', auth='public', methods=['GET'], csrf=False)
     def ird_info(self, **kw):
         try:
-            config = self._resolve_outlet_config(kw)
+            outlet_name, config_id = self._extract_outlet_filter(kw)
+            default_config = request.env['pos.order'].sudo()._get_ird_pos_config()
+            if outlet_name or config_id is not None:
+                config = self._resolve_outlet_config(kw)
+                outlets = config
+            else:
+                config = default_config
+                outlets = request.env['pos.config'].sudo().search([], order='id asc')
         except ValidationError as e:
             return json_response(error=str(e), status=400)
+
         company = config.company_id if config else request.env.company
         currency = company.currency_id
 
         data = {
             'hotel_name': company.name,
-            'pos_outlet_name': config.name if config else 'In Room Dining',
-            'pos_config_id': config.id if config else False,
+            'total_outlets': len(outlets),
+            'pos_outlets': [self._serialize_pos_outlet(cfg, default_config=default_config) for cfg in outlets],
             'currency_code': currency.name,
             'currency_symbol': currency.symbol,
             'api_version': '1.0.0',
@@ -192,7 +220,148 @@ class InRoomDiningApiController(http.Controller):
         }
 
     # --------------------------------------------------------------------------
-    # 2. MENU PRODUCTS (SEARCH / PAGINATED LIST)
+    # 2. MENU CATEGORIES (ONLY CATEGORIES AVAILABLE IN TARGET POS OUTLET)
+    # --------------------------------------------------------------------------
+    @http.route('/api/v1/ird/categories', type='http', auth='public', methods=['GET'], csrf=False)
+    def ird_categories(self, **kw):
+        """
+        Returns categories that have available products in the target POS outlet.
+        """
+        try:
+            config = self._resolve_outlet_config(kw)
+            domain = self._get_ird_product_domain(config)
+
+            # Find products active in the target POS outlet
+            ird_templates = request.env['product.template'].sudo().search(domain)
+            active_cat_ids = set()
+            for tmpl in ird_templates:
+                for cat in tmpl.pos_categ_ids:
+                    active_cat_ids.add(cat.id)
+
+            base_url = request.httprequest.host_url.rstrip('/')
+            cat_list = []
+
+            if active_cat_ids:
+                categories = request.env['pos.category'].sudo().search([
+                    ('id', 'in', list(active_cat_ids))
+                ], order='sequence asc, name asc')
+
+                for cat in categories:
+                    prod_count = len([t for t in ird_templates if cat.id in t.pos_categ_ids.ids])
+                    cat_list.append({
+                        'id': cat.id,
+                        'name': cat.name,
+                        'parent_id': cat.parent_id.id if cat.parent_id else None,
+                        'parent_name': cat.parent_id.name if cat.parent_id else None,
+                        'sequence': cat.sequence,
+                        'image_url': f"{base_url}/web/image/pos.category/{cat.id}/image_128" if cat.has_image else None,
+                        'products_count': prod_count,
+                    })
+
+            return json_response(
+                data=cat_list,
+                message="In-Room Dining categories fetched successfully"
+            )
+        except ValidationError as e:
+            return json_response(error=str(e), status=400)
+        except Exception as e:
+            _logger.exception("Error in ird_categories: %s", e)
+            return json_response(error=f"Error fetching categories: {str(e)}", status=500)
+
+    # --------------------------------------------------------------------------
+    # 3. FULL MENU PAGE (CATEGORIES + PRODUCTS FOR TARGET POS OUTLET)
+    # --------------------------------------------------------------------------
+    @http.route('/api/v1/ird/menu', type='http', auth='public', methods=['GET'], csrf=False)
+    def ird_full_menu(self, **kw):
+        """
+        Complete Menu Page API:
+        Returns all categories with their products nested inside,
+        plus a flat all_products list. Filtered to the target POS outlet.
+        """
+        try:
+            config = self._resolve_outlet_config(kw)
+            config_id = config.id if config else False
+            company = config.company_id if config else request.env.company
+            currency = company.currency_id
+            base_url = request.httprequest.host_url.rstrip('/')
+
+            domain = self._get_ird_product_domain(config)
+            templates = request.env['product.template'].sudo().search(domain, order='sequence asc, name asc')
+
+            all_products = []
+            products_by_category = {}
+
+            for tmpl in templates:
+                p_data = self._serialize_product(tmpl, base_url, company, currency)
+                if not p_data:
+                    continue
+                all_products.append(p_data)
+
+                cat_id = p_data['pos_category_id'] or 0
+                if cat_id not in products_by_category:
+                    products_by_category[cat_id] = []
+                products_by_category[cat_id].append(p_data)
+
+            # Get categories that have products in the target POS outlet
+            category_ids = [cid for cid in products_by_category.keys() if cid != 0]
+            categories_data = []
+
+            if category_ids:
+                categories = request.env['pos.category'].sudo().search([
+                    ('id', 'in', category_ids)
+                ], order='sequence asc, name asc')
+
+                for cat in categories:
+                    cat_products = products_by_category.get(cat.id, [])
+                    categories_data.append({
+                        'id': cat.id,
+                        'name': cat.name,
+                        'parent_id': cat.parent_id.id if cat.parent_id else None,
+                        'parent_name': cat.parent_id.name if cat.parent_id else None,
+                        'sequence': cat.sequence,
+                        'image_url': f"{base_url}/web/image/pos.category/{cat.id}/image_128" if cat.has_image else None,
+                        'products_count': len(cat_products),
+                        'products': cat_products,
+                    })
+
+            # Items without explicit POS category
+            uncategorized = products_by_category.get(0, [])
+            if uncategorized:
+                categories_data.append({
+                    'id': None,
+                    'name': 'Other / General',
+                    'parent_id': None,
+                    'parent_name': None,
+                    'sequence': 9999,
+                    'image_url': None,
+                    'products_count': len(uncategorized),
+                    'products': uncategorized,
+                })
+
+            return json_response(
+                data={
+                    'outlet': {
+                        'hotel_name': company.name,
+                        'pos_outlet_name': config.name if config else 'In Room Dining',
+                        'pos_config_id': config_id,
+                        'currency_code': currency.name,
+                        'currency_symbol': currency.symbol,
+                    },
+                    'total_products': len(all_products),
+                    'total_categories': len(categories_data),
+                    'categories': categories_data,
+                    'all_products': all_products,
+                },
+                message="Full In-Room Dining menu fetched successfully"
+            )
+        except ValidationError as e:
+            return json_response(error=str(e), status=400)
+        except Exception as e:
+            _logger.exception("Error in ird_full_menu: %s", e)
+            return json_response(error=f"Error fetching full menu: {str(e)}", status=500)
+
+    # --------------------------------------------------------------------------
+    # 4. MENU PRODUCTS (SEARCH / PAGINATED LIST)
     # --------------------------------------------------------------------------
     @http.route('/api/v1/ird/products', type='http', auth='public', methods=['GET'], csrf=False)
     def ird_products(self, **kw):
