@@ -58,19 +58,18 @@ class FoodOrderPaymentController(http.Controller):
                 raise ValidationError("Field 'food' list cannot be empty.")
             normalized_items = []
             for idx, item in enumerate(parsed):
-                if isinstance(item, dict):
-                    if not item.get('name') and item.get('id') in (None, ''):
-                        raise ValidationError(f"Food item at index {idx} must include 'name' or 'id'.")
-                    if 'price' in item and item['price'] not in (None, ''):
-                        try:
-                            price_val = float(item['price'])
-                        except (TypeError, ValueError):
-                            raise ValidationError(f"Invalid 'price' for food item at index {idx}.")
-                        if price_val < 0:
-                            raise ValidationError(f"Food item price cannot be negative at index {idx}.")
-                    normalized_items.append(item)
-                else:
-                    normalized_items.append(item)
+                if not isinstance(item, dict):
+                    raise ValidationError(f"Food item at index {idx} must be an object with 'id' or 'name'.")
+                if not item.get('name') and item.get('id') in (None, '') and item.get('template_id') in (None, ''):
+                    raise ValidationError(f"Food item at index {idx} must include 'name' or 'id'.")
+                if 'price' in item and item['price'] not in (None, ''):
+                    try:
+                        price_val = float(item['price'])
+                    except (TypeError, ValueError):
+                        raise ValidationError(f"Invalid 'price' for food item at index {idx}.")
+                    if price_val < 0:
+                        raise ValidationError(f"Food item price cannot be negative at index {idx}.")
+                normalized_items.append(item)
             structured_dicts = [item for item in normalized_items if isinstance(item, dict)]
             return json.dumps(normalized_items, ensure_ascii=False), structured_dicts
 
@@ -137,12 +136,14 @@ class FoodOrderPaymentController(http.Controller):
         target_config = Payment._resolve_config_by_name_or_id(
             restaurant_name=target_rest,
             config_id=cfg_id_int,
+            strict=bool(is_create or found_rest or found_cfg),
         )
         if is_create and target_config and target_config.company_id:
             vals['company_id'] = target_config.company_id.id
 
-        if structured_food_items and target_config:
-            Payment._validate_food_items_for_config(structured_food_items, target_config)
+        food_to_validate = vals.get('food') if found_food else (existing_record.food if existing_record else None)
+        if target_config and food_to_validate and (is_create or found_food or found_rest or found_cfg):
+            Payment._validate_food_for_config(food_to_validate, target_config)
 
         found_amount, amount_val = self._get_first_present(payload, ('total_amount', 'total amount'))
         if found_amount:

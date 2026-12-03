@@ -342,7 +342,7 @@ class FoodOrderPayment(models.Model):
     # POS ORDER SYNC (ADDS ENTRY ROW IN POS UI ORDERS SCREEN)
     # --------------------------------------------------------------------------
     @api.model
-    def _resolve_config_by_name_or_id(self, restaurant_name=None, config_id=None):
+    def _resolve_config_by_name_or_id(self, restaurant_name=None, config_id=None, strict=False):
         PosConfig = self.env['pos.config'].sudo()
         if config_id not in (None, '', False):
             cfg = PosConfig.browse(int(config_id))
@@ -354,9 +354,14 @@ class FoodOrderPayment(models.Model):
             cfg = PosConfig.search([('name', '=ilike', name_str)], limit=1)
             if cfg:
                 return cfg
-            cfg = PosConfig.search([('name', 'ilike', name_str)], limit=1)
-            if cfg:
-                return cfg
+            if not strict:
+                cfg = PosConfig.search([('name', 'ilike', name_str)], limit=1)
+                if cfg:
+                    return cfg
+                return self.env['pos.order'].sudo()._get_ird_pos_config()
+            raise ValidationError(_("POS outlet '%s' not found.") % name_str)
+        if strict:
+            raise ValidationError(_("POS outlet ('restaurant_name' or 'pos_config_id') is required."))
         return self.env['pos.order'].sudo()._get_ird_pos_config()
 
     def _resolve_pos_config(self, config_id=None):
@@ -367,12 +372,14 @@ class FoodOrderPayment(models.Model):
 
     @api.model
     def _validate_food_items_for_config(self, items, config):
-        """Ensure every structured food item exists and is available in the target POS outlet."""
+        """Ensure every food item exists and is available in the target POS outlet."""
         if not config or not items:
             return True
         for item in items:
             if not isinstance(item, dict):
-                continue
+                raise ValidationError(
+                    _("Each food item must be an object with 'id' or 'name'.")
+                )
             prod = self._resolve_pos_product(item, create_fallback=False, config=config)
             if prod:
                 continue
@@ -388,6 +395,23 @@ class FoodOrderPayment(models.Model):
                 % (item_label, item.get('id') or '-', config.name)
             )
         return True
+
+    @api.model
+    def _validate_food_for_config(self, raw_food, config):
+        """Validate raw food payload (JSON items or plain text) against the target POS outlet."""
+        if not config or not raw_food:
+            return True
+        items = self._parse_food_items(raw_food)
+        if items:
+            return self._validate_food_items_for_config(items, config)
+        if isinstance(raw_food, str):
+            stripped = raw_food.strip()
+            if not stripped:
+                return True
+            if stripped.startswith(('[', '{')):
+                raise ValidationError(_("Field 'food' must contain at least one valid item."))
+            return self._validate_food_items_for_config([{'name': stripped}], config)
+        raise ValidationError(_("Field 'food' must be a valid list of food items."))
 
     def _resolve_pos_table(self, config, villa_name):
         if not config or not config.module_pos_restaurant or not villa_name or 'restaurant.table' not in self.env:
@@ -426,11 +450,6 @@ class FoodOrderPayment(models.Model):
                     ('product_tmpl_id.pos_config_ids', '=', False),
                     ('product_tmpl_id.pos_config_ids', 'in', [config.id]),
                 ])
-            if config.limit_categories and config.iface_available_categ_ids:
-                allowed_cat_ids = self.env['pos.category'].sudo().search([
-                    ('id', 'child_of', config.iface_available_categ_ids.ids)
-                ]).ids
-                domain.append(('product_tmpl_id.pos_categ_ids', 'in', allowed_cat_ids))
         return domain
 
     def _is_product_loaded_in_pos(self, product, config):
@@ -448,12 +467,6 @@ class FoodOrderPayment(models.Model):
                 return False
             if 'pos_config_ids' in tmpl._fields and tmpl.pos_config_ids and config.id not in tmpl.pos_config_ids.ids:
                 return False
-            if config.limit_categories and config.iface_available_categ_ids:
-                allowed_cat_ids = self.env['pos.category'].sudo().search([
-                    ('id', 'child_of', config.iface_available_categ_ids.ids)
-                ]).ids
-                if not any(cat.id in allowed_cat_ids for cat in tmpl.pos_categ_ids):
-                    return False
         return True
 
     def _resolve_pos_product(self, item, create_fallback=True, config=None):
@@ -473,6 +486,12 @@ class FoodOrderPayment(models.Model):
             return lname in (prod.name or '').lower() or lname in (prod.display_name or '').lower()
 
         item_id = item.get('id')
+        tmpl_id = item.get('template_id')
+        has_explicit_id = (
+            item_id not in (None, '', False)
+            or tmpl_id not in (None, '', False)
+        )
+
         if item_id not in (None, '', False):
             try:
                 prod = Product.browse(int(item_id))
@@ -481,7 +500,6 @@ class FoodOrderPayment(models.Model):
             except (TypeError, ValueError):
                 pass
 
-        tmpl_id = item.get('template_id')
         if tmpl_id not in (None, '', False):
             try:
                 tmpl = Template.browse(int(tmpl_id))
@@ -502,7 +520,7 @@ class FoodOrderPayment(models.Model):
             except (TypeError, ValueError):
                 pass
 
-        if name:
+        if not has_explicit_id and name:
             pos_domain = self._get_pos_product_domain(config)
             prod = Product.search([('name', '=ilike', name)] + pos_domain, limit=1)
             if prod:
@@ -899,11 +917,14 @@ class FoodOrderPayment(models.Model):
             else:
                 vals['order_id'] = str(vals['order_id']).strip()
                 reserved_order_ids.add(vals['order_id'])
+            cfg = self._resolve_config_by_name_or_id(
+                restaurant_name=vals.get('restaurant_name'),
+                config_id=self.env.context.get('ird_pos_config_id'),
+                strict=not self.env.context.get('skip_outlet_validation'),
+            )
+            if not self.env.context.get('skip_outlet_validation') and vals.get('food'):
+                self._validate_food_for_config(vals.get('food'), cfg)
             if 'food' in vals and 'food_line_ids' not in vals:
-                cfg = self._resolve_config_by_name_or_id(
-                    restaurant_name=vals.get('restaurant_name'),
-                    config_id=self.env.context.get('ird_pos_config_id'),
-                )
                 company = self.env['res.company'].browse(vals['company_id']) if vals.get('company_id') else (cfg.company_id if cfg else self.env.company)
                 vals['food_line_ids'] = self._build_food_line_commands(
                     vals.get('food'),
@@ -918,21 +939,45 @@ class FoodOrderPayment(models.Model):
                     rec.with_context(skip_pos_sync=True)._sync_to_pos_order(create_mode=True)
         return records
 
+    def _resolve_target_config_for_write(self, vals, strict=False):
+        self.ensure_one()
+        config_id_ctx = self.env.context.get('ird_pos_config_id')
+        if 'restaurant_name' in vals or config_id_ctx:
+            return self._resolve_config_by_name_or_id(
+                restaurant_name=vals.get('restaurant_name') or self.restaurant_name,
+                config_id=config_id_ctx,
+                strict=strict,
+            )
+        return self.pos_order_id.config_id or self._resolve_config_by_name_or_id(
+            restaurant_name=self.restaurant_name,
+            strict=strict,
+        )
+
     def write(self, vals):
-        if 'food' in vals and 'food_line_ids' not in vals:
+        validate_outlet = (
+            ('food' in vals or 'restaurant_name' in vals)
+            and not self.env.context.get('skip_outlet_validation')
+        )
+        rebuild_food_lines = 'food' in vals and 'food_line_ids' not in vals
+
+        if validate_outlet or rebuild_food_lines:
             for rec in self:
-                rec_vals = dict(vals)
-                cfg = rec.pos_order_id.config_id or rec._resolve_config_by_name_or_id(
-                    restaurant_name=vals.get('restaurant_name') or rec.restaurant_name,
-                    config_id=self.env.context.get('ird_pos_config_id'),
-                )
-                rec_vals['food_line_ids'] = self._build_food_line_commands(
-                    vals.get('food'),
-                    currency=rec.currency_id,
-                    company=rec.company_id,
-                    config=cfg,
-                )
-                super(FoodOrderPayment, rec).write(rec_vals)
+                cfg = rec._resolve_target_config_for_write(vals, strict=validate_outlet)
+                if validate_outlet:
+                    food_to_validate = vals.get('food') if 'food' in vals else rec.food
+                    if food_to_validate:
+                        rec._validate_food_for_config(food_to_validate, cfg)
+                if rebuild_food_lines:
+                    rec_vals = dict(vals)
+                    rec_vals['food_line_ids'] = self._build_food_line_commands(
+                        vals.get('food'),
+                        currency=rec.currency_id,
+                        company=rec.company_id,
+                        config=cfg,
+                    )
+                    super(FoodOrderPayment, rec).write(rec_vals)
+                else:
+                    super(FoodOrderPayment, rec).write(vals)
         else:
             super().write(vals)
 
