@@ -11,7 +11,7 @@
           - GET  /api/v1/ird/menu (Full Menu Page: categories with nested products & all products list)
           - GET  /api/v1/ird/info
           - GET  /api/v1/ird/categories
-          - GET  /api/v1/ird/products (filtered for In-Room Dining, supports ?search=... and ?limit=0)
+          - GET  /api/v1/ird/products (filtered by POS outlet, supports ?pos_outlet_name=..., ?search=..., and ?limit=0)
         - Food Order Payments:
           - POST /api/v1/food_order_payment (create food order payment & POS order with auto-calculated GST/totals)
           - PUT  /api/v1/food_order_payment/<order_id> (update food order payment & settle POS order when paid)

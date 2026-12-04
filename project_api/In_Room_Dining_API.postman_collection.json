@@ -179,6 +179,23 @@
     },
     {
       "name": "6. Create Food Order Payment (POST)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 201) {",
+              "    var res = pm.response.json();",
+              "    if (res.data && res.data.order_id) {",
+              "        pm.collectionVariables.set(\"food_order_id\", res.data.order_id);",
+              "        console.log(\"Saved food_order_id:\", res.data.order_id);",
+              "    }",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
       "request": {
         "method": "POST",
         "header": [
@@ -195,7 +212,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"order_id\": \"ORD-1002\",\n  \"restaurant_name\": \"In Room Dining\",\n  \"food\": [\n    {\n      \"id\": 91,\n      \"name\": \"Bruschetta\",\n      \"price\": 150.0,\n      \"qty\": 3\n    },\n    {\n      \"id\": 159,\n      \"name\": \"AERATED BEVERAGE\",\n      \"price\": 38.09,\n      \"qty\": 2\n    },\n    {\n      \"id\": 110,\n      \"name\": \"Batata Nu Shaak\",\n      \"price\": 300.0,\n      \"qty\": 1\n    }\n  ]\n}"
+          "raw": "{\n  \"restaurant_name\": \"In Room Dining\",\n  \"food\": [\n    {\n      \"id\": 151,\n      \"name\": \"Fresh Juice\",\n      \"qty\": 5\n    }\n  ]\n}"
         },
         "url": {
           "raw": "{{base_url}}/api/v1/food_order_payment",
@@ -208,7 +225,7 @@
             "food_order_payment"
           ]
         },
-        "description": "Creates a new food_order_payment record."
+        "description": "Creates a new food_order_payment record. Backend auto-generates unique order_id (e.g. ORD-1007), fetches product price/GST, calculates totals, and saves order_id into {{food_order_id}}."
       },
       "response": []
     },
@@ -230,7 +247,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"order_id\": \"ORD-1002\",\n  \"payment_status\": \"paid\",\n  \"payment_mode\": \"card\",\n  \"villa_name\": \"Villa 5\",\n  \"customer_address\": \"Sunset Cove, North Wing\"\n}"
+          "raw": "{\n  \"order_id\": \"{{food_order_id}}\",\n  \"payment_status\": \"paid\",\n  \"payment_mode\": \"card\",\n  \"villa_name\": \"Villa 5\",\n  \"customer_address\": \"Sunset Cove, North Wing\"\n}"
         },
         "url": {
           "raw": "{{base_url}}/api/v1/food_order_payment/{{food_order_id}}",

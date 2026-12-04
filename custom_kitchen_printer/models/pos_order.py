@@ -190,12 +190,11 @@ class PosOrder(models.Model):
                 _logger.warning("No active network TCP printers found.")
                 return {'success': False, 'message': 'No Network Printers configured with an IP address'}
 
-            # Phase 1: Determine items for each printer based on configured products / categories
-            printer_matching_map = {}
-            all_matched_indices = set()
-
+            # Phase 1: Collect rules for each printer and match items strictly printer-wise
+            printer_rules = {}
             for printer in printers:
                 printer_product_ids = set(printer.product_ids.ids) if printer.product_ids else set()
+                printer_tmpl_ids = set(printer.product_ids.mapped('product_tmpl_id').ids) if printer.product_ids else set()
 
                 direct_cat_ids = set()
                 if printer.product_categories_ids:
@@ -214,43 +213,48 @@ class PosOrder(models.Model):
                 if direct_cat_ids:
                     printer_cat_ids = set(self.env['pos.category'].search([('id', 'child_of', list(direct_cat_ids))]).ids)
 
+                printer_rules[printer.id] = {
+                    'product_ids': printer_product_ids,
+                    'tmpl_ids': printer_tmpl_ids,
+                    'cat_ids': printer_cat_ids,
+                }
+
+            any_printer_has_rules = any(
+                r['product_ids'] or r['cat_ids']
+                for r in printer_rules.values()
+            )
+
+            printer_matching_map = {}
+            for printer in printers:
+                rules = printer_rules[printer.id]
+                printer_product_ids = rules['product_ids']
+                printer_tmpl_ids = rules['tmpl_ids']
+                printer_cat_ids = rules['cat_ids']
+
                 matched_items = []
-                for idx, itm in enumerate(order_items_to_print or []):
+                for itm in (order_items_to_print or []):
                     p_id = itm.get('product_id')
+                    p_tmpl_id = False
+                    if p_id:
+                        prod_rec = self.env['product.product'].sudo().browse(p_id)
+                        if prod_rec.exists():
+                            p_tmpl_id = prod_rec.product_tmpl_id.id
                     item_cat_ids = set(itm.get('pos_category_ids', []))
                     if not item_cat_ids and itm.get('pos_category_id'):
                         item_cat_ids = {itm['pos_category_id']}
 
                     matched = False
-                    if printer_product_ids and p_id and p_id in printer_product_ids:
+                    if printer_product_ids and ((p_id and p_id in printer_product_ids) or (p_tmpl_id and p_tmpl_id in printer_tmpl_ids)):
                         matched = True
                     elif printer_cat_ids and (item_cat_ids & printer_cat_ids):
                         matched = True
-                    elif not printer_product_ids and not printer_cat_ids:
+                    elif not printer_product_ids and not printer_cat_ids and not any_printer_has_rules:
                         matched = True
 
                     if matched:
                         matched_items.append(itm)
-                        all_matched_indices.add(idx)
 
                 printer_matching_map[printer.id] = matched_items
-
-            # Phase 2: If ANY items did not match any printer (or if NO printer matched anything at all):
-            # Dispatch them to all active printers so tickets are NEVER lost and ALWAYS appear in the Kitchen Dashboard!
-            unmatched_items = [
-                itm for idx, itm in enumerate(order_items_to_print or [])
-                if idx not in all_matched_indices
-            ]
-            if unmatched_items:
-                # If no printer matched any item at all, assign all items to all printers
-                if not all_matched_indices:
-                    for printer in printers:
-                        printer_matching_map[printer.id] = list(order_items_to_print)
-                else:
-                    # If some items matched specific printers and others were unassigned,
-                    # assign unassigned items to all printers so they don't get forgotten
-                    for printer in printers:
-                        printer_matching_map[printer.id] = (printer_matching_map.get(printer.id) or []) + list(unmatched_items)
 
             for printer in printers:
                 matching_items = printer_matching_map.get(printer.id, [])

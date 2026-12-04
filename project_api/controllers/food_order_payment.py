@@ -58,19 +58,18 @@ class FoodOrderPaymentController(http.Controller):
                 raise ValidationError("Field 'food' list cannot be empty.")
             normalized_items = []
             for idx, item in enumerate(parsed):
-                if isinstance(item, dict):
-                    if not item.get('name') and item.get('id') in (None, ''):
-                        raise ValidationError(f"Food item at index {idx} must include 'name' or 'id'.")
-                    if 'price' in item and item['price'] not in (None, ''):
-                        try:
-                            price_val = float(item['price'])
-                        except (TypeError, ValueError):
-                            raise ValidationError(f"Invalid 'price' for food item at index {idx}.")
-                        if price_val < 0:
-                            raise ValidationError(f"Food item price cannot be negative at index {idx}.")
-                    normalized_items.append(item)
-                else:
-                    normalized_items.append(item)
+                if not isinstance(item, dict):
+                    raise ValidationError(f"Food item at index {idx} must be an object with 'id' or 'name'.")
+                if not item.get('name') and item.get('id') in (None, '') and item.get('template_id') in (None, ''):
+                    raise ValidationError(f"Food item at index {idx} must include 'name' or 'id'.")
+                if 'price' in item and item['price'] not in (None, ''):
+                    try:
+                        price_val = float(item['price'])
+                    except (TypeError, ValueError):
+                        raise ValidationError(f"Invalid 'price' for food item at index {idx}.")
+                    if price_val < 0:
+                        raise ValidationError(f"Food item price cannot be negative at index {idx}.")
+                normalized_items.append(item)
             structured_dicts = [item for item in normalized_items if isinstance(item, dict)]
             return json.dumps(normalized_items, ensure_ascii=False), structured_dicts
 
@@ -84,28 +83,27 @@ class FoodOrderPaymentController(http.Controller):
         found_ext_order, ext_order_val = self._get_first_present(payload, ('order_id',))
         if found_ext_order:
             ext_order_str = (str(ext_order_val) if ext_order_val is not None else '').strip()
-            if not ext_order_str:
-                raise ValidationError("Field 'order_id' cannot be empty.")
-            if is_create:
-                dup = Payment.search([('order_id', '=', ext_order_str)], limit=1)
-                if dup:
-                    raise UserError(f"DUPLICATE_ORDER_ID:Order ID '{ext_order_str}' already exists.")
-                vals['order_id'] = ext_order_str
-            elif existing_record:
-                if existing_record.order_id and existing_record.order_id != ext_order_str:
-                    raise ValidationError(
-                        f"Order ID mismatch: record has order_id '{existing_record.order_id}', got '{ext_order_str}'."
-                    )
-                if not existing_record.order_id:
-                    dup = Payment.search([
-                        ('order_id', '=', ext_order_str),
-                        ('id', '!=', existing_record.id),
-                    ], limit=1)
+            if ext_order_str:
+                if is_create:
+                    dup = Payment.search([('order_id', '=', ext_order_str)], limit=1)
                     if dup:
                         raise UserError(f"DUPLICATE_ORDER_ID:Order ID '{ext_order_str}' already exists.")
                     vals['order_id'] = ext_order_str
-        elif is_create:
-            raise ValidationError("Missing required field 'order_id'.")
+                elif existing_record:
+                    if existing_record.order_id and existing_record.order_id != ext_order_str:
+                        raise ValidationError(
+                            f"Order ID mismatch: record has order_id '{existing_record.order_id}', got '{ext_order_str}'."
+                        )
+                    if not existing_record.order_id:
+                        dup = Payment.search([
+                            ('order_id', '=', ext_order_str),
+                            ('id', '!=', existing_record.id),
+                        ], limit=1)
+                        if dup:
+                            raise UserError(f"DUPLICATE_ORDER_ID:Order ID '{ext_order_str}' already exists.")
+                        vals['order_id'] = ext_order_str
+            elif not is_create:
+                raise ValidationError("Field 'order_id' cannot be empty.")
 
         found_rest, rest_val = self._get_first_present(payload, ('restaurant_name', 'resturant_name'))
         if found_rest:
@@ -126,12 +124,39 @@ class FoodOrderPaymentController(http.Controller):
         elif is_create:
             raise ValidationError("Missing required field 'food'.")
 
+        found_cfg, cfg_val = self._get_first_present(payload, ('pos_config_id', 'config_id'))
+        cfg_id_int = None
+        if found_cfg and cfg_val not in (None, '', False):
+            try:
+                cfg_id_int = int(cfg_val)
+            except (TypeError, ValueError):
+                raise ValidationError("Invalid 'pos_config_id'. Must be numeric.")
+
+        target_rest = vals.get('restaurant_name') or (existing_record.restaurant_name if existing_record else None)
+        target_config = Payment._resolve_config_by_name_or_id(
+            restaurant_name=target_rest,
+            config_id=cfg_id_int,
+            strict=bool(is_create or found_rest or found_cfg),
+        )
+        if is_create and target_config and target_config.company_id:
+            vals['company_id'] = target_config.company_id.id
+
+        food_to_validate = vals.get('food') if found_food else (existing_record.food if existing_record else None)
+        if target_config and food_to_validate and (is_create or found_food or found_rest or found_cfg):
+            Payment._validate_food_for_config(food_to_validate, target_config)
+
         found_amount, amount_val = self._get_first_present(payload, ('total_amount', 'total amount'))
         if found_amount:
             vals['total_amount'] = self._parse_amount(amount_val)
         elif structured_food_items:
+            target_company = target_config.company_id if target_config and target_config.company_id else request.env.company
             computed_total = sum(
-                Payment._compute_item_tax_details(item)['total_with_gst']
+                Payment._compute_item_tax_details(
+                    item,
+                    currency=target_company.currency_id,
+                    company=target_company,
+                    config=target_config,
+                )['total_with_gst']
                 for item in structured_food_items
             )
             vals['total_amount'] = round(computed_total, 2)

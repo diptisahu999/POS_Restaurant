@@ -4,9 +4,24 @@ import { patch } from "@web/core/utils/patch";
 import { PosStore } from "@point_of_sale/app/services/pos_store";
 import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { _t } from "@web/core/l10n/translation";
+import { user } from "@web/core/user";
 
 patch(PosStore.prototype, {
+    async checkAccessRight() {
+        await super.checkAccessRight(...arguments);
+        try {
+            this._livePaymentResettlementAccess = await user.hasGroup(
+                "custom_pos_resettlement.group_allow_payment_resettlement"
+            );
+        } catch {
+            // Offline or RPC unavailable: fall back to cached POS user data
+        }
+    },
+
     hasPaymentResettlementAccess() {
+        if (this._livePaymentResettlementAccess !== undefined) {
+            return Boolean(this._livePaymentResettlementAccess);
+        }
         return Boolean(
             this.user?._has_payment_resettlement_access ??
                 this.user?.raw?._has_payment_resettlement_access ??
