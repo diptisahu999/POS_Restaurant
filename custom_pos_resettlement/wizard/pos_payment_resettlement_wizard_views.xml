@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_custom_pos_payment_resettlement_wizard_form" model="ir.ui.view">
+        <field name="name">custom.pos.payment.resettlement.wizard.form</field>
+        <field name="model">custom.pos.payment.resettlement.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Resettle Order Payment">
+                <group>
+                    <group>
+                        <field name="order_id"/>
+                        <field name="config_id"/>
+                        <field name="current_payment_summary"/>
+                    </group>
+                    <group>
+                        <field name="currency_id" invisible="1"/>
+                        <field name="available_payment_method_ids" invisible="1"/>
+                        <field name="amount_total" widget="monetary"/>
+                        <field name="partner_id"/>
+                        <field name="reason" placeholder="Optional reason for resettlement..."/>
+                    </group>
+                </group>
+                <field name="line_ids">
+                    <list editable="bottom">
+                        <field name="currency_id" column_invisible="True"/>
+                        <field name="payment_method_id" domain="[('id', 'in', parent.available_payment_method_ids)]"/>
+                        <field name="amount" widget="monetary"/>
+                        <field name="nc_reason" placeholder="Required only for No Charge (NC)"/>
+                    </list>
+                </field>
+                <group class="oe_subtotal_footer">
+                    <field name="nc_reason" string="Order NC Reason"/>
+                    <field name="new_total" widget="monetary" class="fw-bold"/>
+                    <field name="difference" widget="monetary"/>
+                </group>
+                <footer>
+                    <button name="action_confirm_resettlement"
+                            string="Confirm Resettlement"
+                            type="object"
+                            class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

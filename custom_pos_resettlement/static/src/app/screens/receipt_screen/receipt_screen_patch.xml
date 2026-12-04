@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="custom_pos_resettlement.ReceiptScreen"
+       t-inherit="point_of_sale.ReceiptScreen"
+       t-inherit-mode="extension">
+        <xpath expr="//span[hasclass('edit-order-payment')]" position="attributes">
+            <attribute name="t-if">this.pos.canEditPayment(currentOrder) and !this.pos.canResettlePayment(currentOrder)</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('receipt-options')]/div[1]" position="after">
+            <button t-if="this.pos.canResettlePayment(currentOrder)"
+                    type="button"
+                    class="button resettlement btn btn-lg btn-warning fw-bold w-100 py-3"
+                    t-on-click="() => this.pos.startPaymentResettlement(this.currentOrder, 'ReceiptScreen')">
+                <i class="fa fa-exchange me-2" />Resettlement
+            </button>
+        </xpath>
+    </t>
+
+</templates>

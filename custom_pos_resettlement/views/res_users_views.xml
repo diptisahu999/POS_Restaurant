@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_users_form_payment_resettlement_access" model="ir.ui.view">
+        <field name="name">res.users.form.payment.resettlement.access</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='access_rights']" position="inside">
+                <separator string="POS Payment Resettlement Permissions"/>
+                <group name="pos_payment_resettlement_access">
+                    <field name="has_payment_resettlement_access"
+                           string="Allow Payment Resettlement"
+                           widget="boolean_toggle"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

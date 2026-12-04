@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="custom_pos_resettlement.ResettlementBanner">
+        <div t-if="currentOrder" class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 bg-warning-subtle border-bottom text-dark flex-shrink-0">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="badge text-bg-warning text-uppercase">Payment Resettlement</span>
+                <strong t-esc="currentOrder.pos_reference or currentOrder.name"/>
+                <span class="text-muted small">
+                    (Previous: <t t-esc="originalPaymentsText"/>)
+                </span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span t-if="resettlementState.reason" class="text-muted small fst-italic">
+                    Reason: <t t-esc="resettlementState.reason"/>
+                </span>
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary"
+                        t-on-click="editResettlementReason">
+                    <i class="fa fa-comment-o me-1"/>Reason
+                </button>
+                <button t-if="paymentLines.length"
+                        type="button"
+                        class="btn btn-sm btn-outline-danger"
+                        t-on-click="clearDraftPayments">
+                    Clear Lines
+                </button>
+            </div>
+        </div>
+    </t>
+
+    <t t-name="custom_pos_resettlement.ResettlementButtons">
+        <div class="payment-buttons d-flex flex-column gap-1">
+            <div class="d-flex flex-column flex-sm-row gap-1 w-100">
+                <button class="button partner-button btn btn-lg w-100 lh-lg text-truncate"
+                        t-att-class="{ 'highlight text-action': currentOrder.getPartner() }"
+                        t-attf-class="{{ currentOrder.isCustomerRequired ? 'btn-primary' : 'btn-secondary' }}"
+                        t-on-click="selectPartnerForResettlement">
+                    <i class="fa fa-user me-2" role="img" title="Customer" />
+                    <span class="partner-name">
+                        <t t-if="currentOrder.getPartner()" t-esc="currentOrder.getPartner().name"/>
+                        <t t-else="">Customer</t>
+                    </span>
+                </button>
+                <button t-if="pos.config.iface_cashdrawer"
+                        class="button js_cashdrawer btn btn-secondary btn-lg w-100 lh-lg"
+                        t-on-click="openCashbox">
+                    <i class="fa fa-archive me-2" />Open Cashbox
+                </button>
+            </div>
+        </div>
+    </t>
+
+    <t t-name="custom_pos_resettlement.ResettlementBack">
+        <t t-if="ui.isSmall">
+            <button class="btn-switchpane back-button validation-button btn btn-secondary btn-lg lh-lg"
+                    t-att-disabled="resettlementState.isSubmitting"
+                    t-on-click="cancelResettlement">
+                <i class="oi oi-chevron-left fa-fw" role="img" aria-label="Cancel" title="Cancel" />
+            </button>
+        </t>
+        <t t-else="">
+            <button class="button back back-button validation btn btn-secondary btn-lg w-50 py-3 lh-lg"
+                    t-att-disabled="resettlementState.isSubmitting"
+                    t-on-click="cancelResettlement">
+                <span class="back_text">Cancel</span>
+            </button>
+        </t>
+    </t>
+
+    <t t-name="custom_pos_resettlement.ResettlementValidate">
+        <button class="validation-button next btn btn-primary btn-lg py-3 lh-lg"
+                t-on-click="confirmResettlement"
+                t-att-disabled="resettlementState.isSubmitting"
+                t-attf-class="
+                    {{ ui.isSmall ? 'btn-switchpane flex-fill' : 'button next w-50' }}
+                    {{ currentOrder.canBeValidated() and !currentOrder.isRefundInProcess() ? 'highlight' : 'disabled' }}
+                ">
+            <span>Confirm Resettlement</span>
+        </button>
+    </t>
+
+    <t t-name="custom_pos_resettlement.ResettlementPaymentScreen"
+       t-inherit="point_of_sale.PaymentScreen"
+       t-inherit-mode="primary">
+        <xpath expr="//t[@t-if='ui.isSmall']//t[@t-call='point_of_sale.PaymentScreenDue']" position="before">
+            <t t-call="custom_pos_resettlement.ResettlementBanner"/>
+        </xpath>
+        <xpath expr="//div[hasclass('main-content')]" position="attributes">
+            <attribute name="class">main-content d-flex gap-2 flex-grow-1 bg-100 overflow-auto</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('main-content')]" position="before">
+            <t t-call="custom_pos_resettlement.ResettlementBanner"/>
+        </xpath>
+        <xpath expr="//t[@t-if='ui.isSmall']//t[@t-call='point_of_sale.PaymentScreenButtons']" position="replace">
+            <t t-call="custom_pos_resettlement.ResettlementButtons"/>
+        </xpath>
+        <xpath expr="//div[hasclass('main-content')]//t[@t-call='point_of_sale.PaymentScreenButtons']" position="replace">
+            <t t-call="custom_pos_resettlement.ResettlementButtons"/>
+        </xpath>
+        <xpath expr="//t[@t-if='ui.isSmall']//t[@t-call='point_of_sale.PaymentScreenBack']" position="replace">
+            <t t-call="custom_pos_resettlement.ResettlementBack"/>
+        </xpath>
+        <xpath expr="//div[hasclass('main-content')]//t[@t-call='point_of_sale.PaymentScreenBack']" position="replace">
+            <t t-call="custom_pos_resettlement.ResettlementBack"/>
+        </xpath>
+        <xpath expr="//t[@t-if='ui.isSmall']//t[@t-call='point_of_sale.PaymentScreenValidate']" position="replace">
+            <t t-call="custom_pos_resettlement.ResettlementValidate"/>
+        </xpath>
+        <xpath expr="//div[hasclass('main-content')]//t[@t-call='point_of_sale.PaymentScreenValidate']" position="replace">
+            <t t-call="custom_pos_resettlement.ResettlementValidate"/>
+        </xpath>
+    </t>
+
+</templates>
