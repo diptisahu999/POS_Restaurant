@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_pos_order_filter_inherit_custom_pos" model="ir.ui.view">
+        <field name="name">pos.order.filter.inherit.custom.pos</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_order_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='posted']" position="after">
+                <filter string="Not Cancelled"
+                        name="not_cancelled"
+                        domain="[('state', '!=', 'cancel')]"
+                        help="Show all orders except cancelled (New, Paid, and Posted)"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
