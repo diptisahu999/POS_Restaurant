@@ -5,6 +5,7 @@ import re
 import pytz
 
 from odoo import api, fields, models, _
+from odoo.exceptions import AccessError
 from odoo.fields import Domain
 
 
@@ -72,26 +73,31 @@ class PosSaleDetailsService(models.AbstractModel):
     _description = 'POS Outlet & Employee Sale Details Service'
 
     # ------------------------------------------------------------------
-    # Permission Helpers (Backend-Enforced Security)
+    # Permission Helpers (Single Toggle Access Control)
     # ------------------------------------------------------------------
     @api.model
-    def _is_restricted_to_own_orders(self):
+    def _has_sale_details_access(self):
         return bool(
-            not self.env.is_superuser()
-            and self.env.user.has_group('pos_employee_sale_details.group_pos_sale_details_own_only')
+            self.env.is_superuser()
+            or self.env.user.has_group('pos_employee_sale_details.group_pos_sale_details_access')
         )
+
+    @api.model
+    def _check_sale_details_access(self):
+        if not self._has_sale_details_access():
+            raise AccessError(_("You do not have permission to access Sale Details."))
+
+    @api.model
+    def _is_restricted_to_own_orders(self):
+        return False
 
     @api.model
     def _can_view_all_employees(self):
-        return not self._is_restricted_to_own_orders()
+        return self._has_sale_details_access()
 
     @api.model
     def _can_view_financial_details(self):
-        return bool(
-            self.env.is_superuser()
-            or self.env.user.has_group('pos_employee_sale_details.group_pos_sale_details_financial')
-            or self.env.user.has_group('pos_employee_sale_details.group_pos_sale_details_manager')
-        )
+        return self._has_sale_details_access()
 
     @api.model
     def _get_user_tz(self):
@@ -718,6 +724,7 @@ class PosSaleDetailsService(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def get_filter_options(self):
+        self._check_sale_details_access()
         can_all = self._can_view_all_employees()
         can_fin = self._can_view_financial_details()
         base_dom = self._build_base_employee_domain({}) & Domain([('company_id', 'in', self.env.companies.ids)])
@@ -801,6 +808,7 @@ class PosSaleDetailsService(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def get_dashboard_data(self, filters=None, page=1, page_size=25, sort_by='date_order_iso', sort_dir='desc'):
+        self._check_sale_details_access()
         filters = filters or {}
         can_fin = self._can_view_financial_details()
         can_all = self._can_view_all_employees()
@@ -1146,6 +1154,7 @@ class PosSaleDetailsService(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def get_cover_analysis(self, for_date=None, config_id=None):
+        self._check_sale_details_access()
         user_tz = self._get_user_tz()
         if for_date:
             try:
@@ -1607,6 +1616,7 @@ class PosSaleDetailsService(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def get_order_details(self, order_id):
+        self._check_sale_details_access()
         order_id = int(order_id)
         domain = self._build_base_employee_domain({}) & Domain([
             ('id', '=', order_id),
@@ -1742,6 +1752,7 @@ class PosSaleDetailsService(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def get_report_payload(self, report_type, filters=None):
+        self._check_sale_details_access()
         filters = filters or {}
         can_fin = self._can_view_financial_details()
         can_all = self._can_view_all_employees()
