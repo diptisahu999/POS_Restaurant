@@ -25,6 +25,7 @@
     'depends': ['base', 'point_of_sale', 'pos_restaurant', 'custom_pos', 'pos_custom_kitchen'],
     'data': [
         'security/ir.model.access.csv',
+        'data/ir_cron_data.xml',
         'views/pos_order_views.xml',
         'views/food_order_payment_views.xml',
         'views/res_config_settings_views.xml',

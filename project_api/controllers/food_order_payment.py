@@ -282,6 +282,7 @@ class FoodOrderPaymentController(http.Controller):
         if not payload or not isinstance(payload, dict):
             return json_response(error="Empty or invalid JSON body.", status=400)
 
+        request.env['food.order.payment'].sudo()._cleanup_expired_unpaid_orders()
         if identifier is not None:
             record = self._find_payment_record(identifier)
             lookup_label = identifier
@@ -367,6 +368,7 @@ class FoodOrderPaymentController(http.Controller):
                 offset = 0
 
             Payment = request.env['food.order.payment'].sudo()
+            Payment._cleanup_expired_unpaid_orders()
             records = Payment.search(domain, limit=limit, offset=offset, order='create_date desc, id desc')
             total_count = Payment.search_count(domain)
 
@@ -395,6 +397,7 @@ class FoodOrderPaymentController(http.Controller):
         if not check_api_key(request):
             return json_response(error="Unauthorized. Invalid or missing API key.", status=401)
 
+        request.env['food.order.payment'].sudo()._cleanup_expired_unpaid_orders()
         record = self._find_payment_record(identifier)
         if not record:
             return json_response(error=f"Food order payment '{identifier}' not found.", status=404)

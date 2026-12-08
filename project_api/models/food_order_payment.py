@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import logging
 import random
@@ -1017,6 +1017,74 @@ class FoodOrderPayment(models.Model):
                 elif not rec.pos_order_id:
                     rec.with_context(skip_pos_sync=True)._sync_to_pos_order(create_mode=True)
         return True
+
+    @api.model
+    def _get_unpaid_expiry_minutes(self):
+        """Return configured expiry timeout in minutes (default 120; <= 0 disables auto-deletion)."""
+        param = self.env['ir.config_parameter'].sudo().get_param(
+            'project_api.ird_unpaid_expiry_minutes'
+        )
+        if param in (None, False, ''):
+            return 120
+        try:
+            return int(param)
+        except (TypeError, ValueError):
+            return 120
+
+    @api.model
+    def _cleanup_expired_unpaid_orders(self, minutes=None):
+        """Delete unpaid food order payment records (and their draft POS orders) older than `minutes` minutes."""
+        if self.env.context.get('skip_expired_cleanup') or getattr(self.env.cr, 'readonly', False):
+            return 0
+        if minutes is None:
+            minutes = self._get_unpaid_expiry_minutes()
+        if minutes <= 0:
+            return 0
+        cutoff = fields.Datetime.now() - timedelta(minutes=minutes)
+        Payment = self.sudo().with_context(skip_expired_cleanup=True)
+        candidates = Payment.search([('create_date', '<=', cutoff)])
+        expired = candidates.filtered(
+            lambda rec: not rec._is_paid_status(rec.payment_status)
+            and (not rec.pos_order_id or rec.pos_order_id.state in ('draft', 'cancel'))
+        )
+        if not expired:
+            return 0
+
+        deleted_count = 0
+        for rec in expired:
+            order = rec.pos_order_id
+            rec_ref = rec.order_id or rec.name or str(rec.id)
+            try:
+                with self.env.cr.savepoint():
+                    rec.unlink()
+                    if order and order.exists() and order.state in ('draft', 'cancel'):
+                        if order.state == 'draft':
+                            order.action_pos_order_cancel()
+                        order.unlink()
+                    deleted_count += 1
+                    _logger.info(
+                        "Deleted expired unpaid food order payment '%s' (older than %s minutes).",
+                        rec_ref, minutes,
+                    )
+            except Exception as e:
+                _logger.warning(
+                    "Failed to delete expired unpaid food order payment '%s': %s",
+                    rec_ref, e,
+                )
+        return deleted_count
+
+    @api.model
+    def _cron_cleanup_expired_unpaid_orders(self):
+        return self._cleanup_expired_unpaid_orders()
+
+    @api.model
+    def web_search_read(self, domain, specification, offset=0, limit=None, order=None, count_limit=None):
+        self._cleanup_expired_unpaid_orders()
+        return super().web_search_read(
+            domain, specification, offset=offset, limit=limit, order=order, count_limit=count_limit
+        )
+
+    web_search_read._readonly = False
 
     def _deserialize_food(self):
         self.ensure_one()
