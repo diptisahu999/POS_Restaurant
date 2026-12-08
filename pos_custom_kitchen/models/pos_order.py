@@ -10,7 +10,8 @@ class PosKitchenRound(models.Model):
     sequence = fields.Integer(string='Round Number', default=0)
     round_type = fields.Selection([
         ('order', 'Order'),
-        ('reorder', 'Reorder')
+        ('reorder', 'Reorder'),
+        ('cancel', 'Cancelled'),
     ], string='Round Type', default='order')
     is_ready = fields.Boolean(string='Is Ready', default=False)
     line_ids = fields.One2many('pos.kitchen.round.line', 'round_id', string='Lines')
@@ -111,10 +112,12 @@ class PosOrder(models.Model):
         sanitize=False
     )
 
-    @api.depends('kitchen_round_ids', 'kitchen_round_ids.sequence', 'kitchen_round_ids.round_type')
+    @api.depends('kitchen_round_ids', 'kitchen_round_ids.sequence', 'kitchen_round_ids.round_type', 'kitchen_round_ids.line_ids.qty')
     def _compute_reorder_count(self):
         for order in self:
-            rounds = order.kitchen_round_ids
+            rounds = order.kitchen_round_ids.filtered(
+                lambda r: r.round_type != 'cancel' and not (r.line_ids and all(l.qty < 0 for l in r.line_ids))
+            )
             if not rounds or len(rounds) <= 1:
                 order.reorder_count = 0
             else:
@@ -179,14 +182,21 @@ class PosOrder(models.Model):
             # Render structured rounds (Initial Order, Reorder 1, Reorder 2...)
             first_round_id = rounds[0].id if rounds else None
             reorder_counter = 0
+            cancel_counter = 0
             rounds_html = []
 
             for round_rec in rounds:
                 if not round_rec.line_ids:
                     continue
 
-                is_first = (round_rec.id == first_round_id) or (round_rec.sequence == 0 and round_rec.round_type == 'order')
-                if is_first:
+                is_cancel_round = (round_rec.round_type == 'cancel') or all(l.qty < 0 for l in round_rec.line_ids)
+                is_first = (not is_cancel_round) and ((round_rec.id == first_round_id) or (round_rec.sequence == 0 and round_rec.round_type == 'order'))
+                if is_cancel_round:
+                    cancel_counter += 1
+                    header_title = f"-------- CANCEL {cancel_counter} --------"
+                    header_color = "#dc3545"
+                    bg_color = "rgba(220, 53, 69, 0.06)"
+                elif is_first:
                     header_title = "--------- ORDER ---------"
                     header_color = "#495057"
                     bg_color = "transparent"
@@ -342,12 +352,22 @@ class PosOrder(models.Model):
 
         rounds = order.kitchen_round_ids.sorted(key=lambda r: (r.sequence, r.id))
         result = []
-        first_round_id = rounds[0].id if rounds else None
+        non_cancel_rounds = [
+            r for r in rounds
+            if r.round_type != 'cancel' and not (r.line_ids and all(l.qty < 0 for l in r.line_ids))
+        ]
+        first_round_id = non_cancel_rounds[0].id if non_cancel_rounds else None
         reorder_counter = 0
+        cancel_counter = 0
 
         for r in rounds:
-            is_first = (r.id == first_round_id) or (r.sequence == 0 and r.round_type == 'order')
-            if is_first:
+            is_cancel_round = (r.round_type == 'cancel') or (r.line_ids and all(l.qty < 0 for l in r.line_ids))
+            is_first = (not is_cancel_round) and ((r.id == first_round_id) or (r.sequence == 0 and r.round_type == 'order'))
+            if is_cancel_round:
+                cancel_counter += 1
+                title = f"Cancel {cancel_counter}"
+                round_type = "cancel"
+            elif is_first:
                 title = "Order"
                 round_type = "order"
             else:
@@ -373,16 +393,31 @@ class PosOrder(models.Model):
 
             lines_data = []
             for l in r.line_ids:
-                if l.qty <= 0:
-                    continue
-                lines_data.append({
-                    'id': l.id,
-                    'product_id': l.product_id.id,
-                    'product_name': l.product_name or (l.product_id and l.product_id.display_name) or '',
-                    'category_name': l.category_name or '',
-                    'qty': int(l.qty) if l.qty.is_integer() else l.qty,
-                    'note': l.note or '',
-                })
+                if is_cancel_round:
+                    if l.qty >= 0:
+                        continue
+                    abs_q = abs(float(l.qty))
+                    lines_data.append({
+                        'id': l.id,
+                        'product_id': l.product_id.id,
+                        'product_name': l.product_name or (l.product_id and l.product_id.display_name) or '',
+                        'category_name': l.category_name or '',
+                        'qty': int(abs_q) if abs_q.is_integer() else abs_q,
+                        'note': l.note or 'Cancelled',
+                        'is_cancelled': True,
+                    })
+                else:
+                    if l.qty <= 0:
+                        continue
+                    lines_data.append({
+                        'id': l.id,
+                        'product_id': l.product_id.id,
+                        'product_name': l.product_name or (l.product_id and l.product_id.display_name) or '',
+                        'category_name': l.category_name or '',
+                        'qty': int(l.qty) if l.qty.is_integer() else l.qty,
+                        'note': l.note or '',
+                        'is_cancelled': False,
+                    })
 
             if lines_data:
                 result.append({
@@ -542,8 +577,7 @@ class PosOrder(models.Model):
                         line.write({'is_sent_to_kitchen': True})
 
             if new_round_lines:
-                existing_reorders = order.kitchen_round_ids.filtered(lambda r: r.round_type == 'reorder' or r.sequence > 0)
-                next_seq = len(existing_reorders) + 1
+                next_seq = max(order.kitchen_round_ids.mapped('sequence') or [0]) + 1
                 self.env['pos.kitchen.round'].create({
                     'order_id': order.id,
                     'sequence': next_seq,

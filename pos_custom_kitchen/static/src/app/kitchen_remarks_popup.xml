@@ -13,7 +13,7 @@
                     <t t-foreach="this.state.tabs" t-as="tab" t-key="tab.id">
                         <button
                             type="button"
-                            t-attf-class="btn btn-sm rounded-pill d-flex align-items-center gap-1 px-3 py-1 fw-bold transition-all {{ this.state.activeTab === tab.id ? 'btn-danger shadow-sm text-white' : 'btn-outline-secondary bg-white text-dark' }}"
+                            t-attf-class="btn btn-sm rounded-pill d-flex align-items-center gap-1 px-3 py-1 fw-bold transition-all {{ this.state.activeTab === tab.id ? 'btn-danger shadow-sm text-white' : (tab.isCancel ? 'btn-outline-danger bg-white text-danger' : 'btn-outline-secondary bg-white text-dark') }}"
                             style="font-size: 13px;"
                             t-on-click="() => this.selectTab(tab.id)">
                             <span><t t-esc="tab.label"/></span>
@@ -42,34 +42,44 @@
                     <t t-foreach="this.displayedSections" t-as="section" t-key="section.id">
                         <div class="mb-3">
                             <!-- Clean Section Header Banner -->
-                            <div class="d-flex align-items-center justify-content-between px-3 py-2 mb-2 rounded bg-light border">
+                            <div class="d-flex align-items-center justify-content-between px-3 py-2 mb-2 rounded border"
+                                 t-attf-class="{{ section.isCancel ? 'bg-danger-subtle border-danger-subtle' : 'bg-light' }}">
                                 <div class="d-flex align-items-center gap-2">
-                                    <span t-if="section.round_type === 'order' or section.title === 'Order'">📋</span>
+                                    <span t-if="section.round_type === 'cancel'">❌</span>
+                                    <span t-elif="section.round_type === 'order' or section.title === 'Order'">📋</span>
                                     <span t-else="">🔁</span>
-                                    <strong style="font-size: 14px; color: #212529;">
+                                    <strong t-attf-style="font-size: 14px; {{ section.isCancel ? 'color: #b02a37;' : 'color: #212529;' }}">
                                         <t t-esc="section.title"/>
                                     </strong>
                                 </div>
-                                <span class="badge bg-secondary text-white" style="font-size: 11px; padding: 4px 8px;">
+                                <span t-att-class="section.badgeClass || 'badge bg-secondary text-white'" style="font-size: 11px; padding: 4px 8px;">
                                     <t t-esc="section.badgeText"/>
                                 </span>
                             </div>
 
                             <!-- Section Items -->
                             <t t-foreach="section.lines" t-as="item" t-key="section.id + '_' + item.key">
-                                <div class="card mb-3 border" style="border-radius:8px;">
+                                <div class="card mb-3 border"
+                                     t-attf-class="{{ item.isCancelled ? 'border-danger-subtle bg-danger-subtle bg-opacity-10' : '' }}"
+                                     style="border-radius:8px;">
                                     <div class="card-body py-2 px-3">
                                         <div class="d-flex align-items-center justify-content-between mb-2">
                                             <div class="d-flex align-items-center">
-                                                <span class="badge rounded-pill me-2" style="background:#dc3545; color:#ffffff; font-size:12px; padding:4px 9px;">
-                                                    <t t-if="item.isAdditionalQty">+<t t-esc="item.qty"/>x</t>
+                                                <span class="badge rounded-pill me-2"
+                                                      t-attf-style="background:{{ item.isCancelled ? '#b02a37' : '#dc3545' }}; color:#ffffff; font-size:12px; padding:4px 9px;">
+                                                    <t t-if="item.isCancelled">-<t t-esc="item.qty"/>x</t>
+                                                    <t t-elif="item.isAdditionalQty">+<t t-esc="item.qty"/>x</t>
                                                     <t t-else=""><t t-esc="item.qty"/>x</t>
                                                 </span>
-                                                <strong style="font-size:14px; color: #212529;">
+                                                <strong style="font-size:14px;"
+                                                        t-attf-class="{{ item.isCancelled ? 'text-danger text-decoration-line-through' : 'text-dark' }}">
                                                     <t t-esc="item.name"/>
                                                 </strong>
                                             </div>
-                                            <span t-if="!item.isCurrent" class="text-muted small fst-italic" style="font-size: 11px;">
+                                            <span t-if="item.isCancelled" class="badge bg-danger text-white" style="font-size: 10px;">
+                                                Cancelled
+                                            </span>
+                                            <span t-elif="!item.isCurrent" class="text-muted small fst-italic" style="font-size: 11px;">
                                                 Previously sent (Locked)
                                             </span>
                                             <span t-else="" class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 10px;">
@@ -89,9 +99,12 @@
                                             />
                                         </div>
 
-                                        <!-- UNEDITABLE / READONLY FOR ALREADY SENT ITEMS -->
+                                        <!-- UNEDITABLE / READONLY FOR ALREADY SENT OR CANCELLED ITEMS -->
                                         <div t-else="" class="input-group input-group-sm">
-                                            <span class="input-group-text bg-light text-muted" style="font-size:13px;">Remarks</span>
+                                            <span class="input-group-text bg-light text-muted" style="font-size:13px;">
+                                                <t t-if="item.isCancelled">Cancel Log</t>
+                                                <t t-else="">Remarks</t>
+                                            </span>
                                             <input
                                                 type="text"
                                                 class="form-control bg-light text-muted"

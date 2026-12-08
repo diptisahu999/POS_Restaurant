@@ -132,43 +132,51 @@ export class KitchenRemarksPopup extends Component {
         }
 
         // We have past rounds recorded!
-        // Calculate total sent quantity per product in all previous rounds
+        // Calculate net active sent quantity per product (Order + Reorders - Cancellations)
         const sentQtyByProduct = {};
         for (const round of existingRounds) {
+            const isCancelRound = round.round_type === "cancel";
             for (const rline of (round.lines || [])) {
                 const pId = rline.product_id;
-                sentQtyByProduct[pId] = (sentQtyByProduct[pId] || 0) + (rline.qty || 0);
+                const q = Math.abs(rline.qty || 0);
+                sentQtyByProduct[pId] = (sentQtyByProduct[pId] || 0) + (isCancelRound ? -q : q);
             }
         }
 
         // Create a section for each past round (marked isCurrent: false, uneditable)
         for (const round of existingRounds) {
+            const isCancelRound = round.round_type === "cancel";
             const roundLines = (round.lines || []).map((l, idx) => {
                 const itemKey = `past_${round.id}_${l.id || idx}`;
-                const matchingLine = orderlines.find(
-                    (ol) => (ol.product_id?.id || ol.product_id) === l.product_id
-                );
+                const matchingLine = isCancelRound
+                    ? null
+                    : orderlines.find((ol) => (ol.product_id?.id || ol.product_id) === l.product_id);
                 return {
                     key: itemKey,
                     name: l.product_name,
                     qty: l.qty,
-                    note: l.note || "",
+                    note: l.note || (isCancelRound ? "Cancelled" : ""),
                     isCurrent: false,
                     isReorder: round.round_type === "reorder",
+                    isCancel: isCancelRound,
+                    isCancelled: isCancelRound || Boolean(l.is_cancelled),
                     isAdditionalQty: false,
                     lineRef: matchingLine || null,
                 };
             });
 
-            const isFirst = round.sequence === 0 || round.round_type === "order";
+            const isFirst = !isCancelRound && (round.sequence === 0 || round.round_type === "order");
             sections.push({
                 id: `past_round_${round.id}`,
                 roundId: round.id,
-                title: round.title || (isFirst ? "Order" : `Reorder ${round.sequence}`),
+                title: round.title || (isCancelRound ? "Cancelled" : (isFirst ? "Order" : `Reorder ${round.sequence}`)),
                 round_type: round.round_type,
-                badgeText: round.time ? `Sent at ${round.time}` : "Sent",
-                badgeClass: "badge bg-dark text-white fw-bold",
+                badgeText: isCancelRound
+                    ? (round.time ? `Cancelled at ${round.time}` : "Cancelled")
+                    : (round.time ? `Sent at ${round.time}` : "Sent"),
+                badgeClass: isCancelRound ? "badge bg-danger text-white fw-bold" : "badge bg-dark text-white fw-bold",
                 isCurrent: false,
+                isCancel: isCancelRound,
                 lines: roundLines,
             });
         }
@@ -201,9 +209,9 @@ export class KitchenRemarksPopup extends Component {
             }
         }
 
-        // Next reorder sequence number
+        // Next reorder sequence number (exclude cancel logs)
         const pastReorders = existingRounds.filter(
-            (r) => r.round_type === "reorder" || r.sequence > 0
+            (r) => r.round_type === "reorder" || (r.round_type !== "cancel" && r.sequence > 0)
         );
         const nextReorderNumber = pastReorders.length + 1;
         const currentRoundTitle = `Reorder ${nextReorderNumber}`;
@@ -217,6 +225,7 @@ export class KitchenRemarksPopup extends Component {
                 badgeText: "⭐ New / To Send",
                 badgeClass: "badge text-bg-danger",
                 isCurrent: true,
+                isCancel: false,
                 lines: deltaItems,
             });
         }
@@ -228,15 +237,19 @@ export class KitchenRemarksPopup extends Component {
             label: "All Items",
             count: totalItemsCount,
             isCurrent: false,
+            isCancel: false,
         });
 
         for (const s of sections) {
-            const icon = (s.round_type === "order" || s.title === "Order") ? "📋" : "🔁";
+            const icon = s.round_type === "cancel"
+                ? "❌"
+                : ((s.round_type === "order" || s.title === "Order") ? "📋" : "🔁");
             tabs.push({
                 id: s.id,
                 label: `${icon} ${s.title}`,
                 count: s.lines.length,
                 isCurrent: s.isCurrent,
+                isCancel: Boolean(s.isCancel),
             });
         }
 
@@ -281,7 +294,7 @@ export class KitchenRemarksPopup extends Component {
         }
 
         const activeSection = this.state.sections.find((s) => s.id === activeTab);
-        if (activeSection) {
+        if (activeSection && activeSection.round_type !== "cancel") {
             if (activeSection.isCurrent) {
                 const isInitial = activeSection.title === "Order" && (!this.props.existingRounds || !this.props.existingRounds.length);
                 return {
