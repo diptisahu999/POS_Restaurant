@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="group_pos_sale_details_financial" model="res.groups">
+        <field name="name">Sale Details: View Money Flow &amp; Cash Management</field>
+        <field name="comment">Allows user to view Sales Breakdown, Payment Breakdown, Cash Management, and Cash Collection reports in Sale Details.</field>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+
+    <record id="group_pos_sale_details_manager" model="res.groups">
+        <field name="name">Sale Details: Full Access (All Outlets &amp; Cashiers)</field>
+        <field name="comment">Allows viewing all POS outlets, cashiers, financial breakdowns, and reports.</field>
+        <field name="implied_ids" eval="[(4, ref('group_pos_sale_details_financial'))]"/>
+    </record>
+
+    <record id="group_pos_sale_details_own_only" model="res.groups">
+        <field name="name">Sale Details: Restrict to Own Orders Only</field>
+        <field name="comment">When enabled, restricts this user to viewing only their own POS orders instead of full outlet sales.</field>
+    </record>
+
+    <!-- POS Managers get full Sale Details visibility by default -->
+    <record id="point_of_sale.group_pos_manager" model="res.groups">
+        <field name="implied_ids" eval="[(4, ref('group_pos_sale_details_manager'))]"/>
+    </record>
+</odoo>

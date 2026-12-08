@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_pos_employee_sale_details_dashboard" model="ir.actions.client">
+        <field name="name">Sale Details</field>
+        <field name="tag">pos_employee_sale_details.dashboard</field>
+    </record>
+
+    <menuitem id="menu_pos_sale_details_root"
+              name="Sale Details"
+              action="action_pos_employee_sale_details_dashboard"
+              web_icon="pos_employee_sale_details,static/description/icon.png"
+              sequence="15"
+              groups="base.group_user"/>
+</odoo>
