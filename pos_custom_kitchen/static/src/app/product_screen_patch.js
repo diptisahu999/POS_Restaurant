@@ -163,6 +163,16 @@ patch(ProductScreen.prototype, {
             return;
         }
 
+        // Re-read live lines in case items were cancelled from inside KitchenRemarksPopup
+        lines = (typeof order.get_orderlines === "function" ? order.get_orderlines() : [...(order.lines || [])])
+            .filter((line) => !line.isDiscountLine && Number(line.qty || 0) > 0);
+        if (lines.length === 0) {
+            return;
+        }
+        if (!payload.isResend && !lines.some((l) => !l.is_sent_to_kitchen)) {
+            return;
+        }
+
         const isResend = Boolean(payload.isResend);
         const targetRoundId = payload.targetRoundId;
         const notes = payload.notes || payload;

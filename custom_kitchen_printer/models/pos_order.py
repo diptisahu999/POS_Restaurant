@@ -23,9 +23,11 @@ class PosOrder(models.Model):
             latest_round = None
             current_kot_number = kot_number
 
-            # When items_to_print is not explicitly provided, extract items strictly from the LATEST kitchen round
+            # When items_to_print is not explicitly provided, extract items strictly from the LATEST non-cancel kitchen round
             if hasattr(order, 'kitchen_round_ids') and order.kitchen_round_ids:
-                rounds = order.kitchen_round_ids.sorted(key=lambda r: (r.sequence, r.id))
+                rounds = order.kitchen_round_ids.filtered(
+                    lambda r: getattr(r, 'round_type', '') != 'cancel' and not (r.line_ids and all(l.qty < 0 for l in r.line_ids))
+                ).sorted(key=lambda r: (r.sequence, r.id))
                 if rounds:
                     latest_round = rounds[-1]
                     first_round_id = rounds[0].id

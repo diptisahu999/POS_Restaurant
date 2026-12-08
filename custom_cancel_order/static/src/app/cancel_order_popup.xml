@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-name="custom_cancel_order.CancelOrderPopup">
+        <Dialog title="'Cancel Order'" size="'md'">
+            <div class="cco-cancel-popup">
+                <!-- Order context banner -->
+                <div class="cco-order-banner d-flex justify-content-between align-items-center mb-3 px-3 py-2 rounded border bg-light">
+                    <div class="d-flex flex-column">
+                        <span class="fw-bold text-dark" t-esc="tableOrContextLabel"/>
+                        <small class="text-muted" t-esc="orderTitle"/>
+                    </div>
+                    <span class="badge text-bg-secondary" t-esc="`${state.items.length} item(s)`"/>
+                </div>
+
+                <!-- Two Cancel Options: Cancel Items vs Cancel Full Order -->
+                <div class="cco-mode-selector d-grid gap-2 mb-3" style="grid-template-columns: 1fr 1fr;">
+                    <button type="button"
+                        t-if="hasCancellableItems"
+                        t-attf-class="cco-mode-card btn text-start p-3 rounded border {{ state.mode === 'items' ? 'cco-mode-active border-primary bg-primary-subtle' : 'bg-white' }}"
+                        t-on-click="() => this.setMode('items')">
+                        <div class="d-flex align-items-center gap-2 fw-bold mb-1">
+                            <i class="fa fa-list-ul text-primary"/>
+                            <span>Cancel Items</span>
+                        </div>
+                        <small class="text-muted d-block">Select specific item(s) or qty to cancel</small>
+                    </button>
+
+                    <button type="button"
+                        t-attf-class="cco-mode-card btn text-start p-3 rounded border {{ state.mode === 'full' ? 'cco-mode-active border-danger bg-danger-subtle' : 'bg-white' }}"
+                        t-att-style="hasCancellableItems ? '' : 'grid-column: span 2;'"
+                        t-on-click="() => this.setMode('full')">
+                        <div class="d-flex align-items-center gap-2 fw-bold mb-1">
+                            <i class="fa fa-trash text-danger"/>
+                            <span>Cancel Full Order</span>
+                        </div>
+                        <small class="text-muted d-block">Delete entire order (<t t-esc="orderTotalFormatted"/>)</small>
+                    </button>
+                </div>
+
+                <!-- Mode 1: Cancel Specific Items -->
+                <div t-if="state.mode === 'items' and hasCancellableItems" class="cco-items-section">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="fw-semibold text-dark small text-uppercase">Select items to cancel</span>
+                        <button type="button"
+                            class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold"
+                            t-on-click="toggleSelectAll">
+                            <t t-if="allItemsSelected">Unselect All</t>
+                            <t t-else="">Select All</t>
+                        </button>
+                    </div>
+
+                    <div class="cco-items-list border rounded overflow-auto" style="max-height: 260px;">
+                        <t t-foreach="state.items" t-as="item" t-key="item.uuid">
+                            <div t-attf-class="cco-item-row d-flex align-items-center justify-content-between gap-2 px-3 py-2 border-bottom {{ item.selected ? 'bg-danger-subtle bg-opacity-25' : 'bg-white' }}">
+                                <div class="d-flex align-items-center gap-2 flex-grow-1 min-w-0 cursor-pointer"
+                                    t-on-click="() => this.toggleItem(item)">
+                                    <input type="checkbox"
+                                        class="form-check-input mt-0 flex-shrink-0"
+                                        t-att-checked="item.selected"
+                                        t-on-click.stop="() => this.toggleItem(item)"/>
+                                    <div class="d-flex flex-column min-w-0">
+                                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                                            <span class="fw-semibold text-dark text-truncate" t-esc="item.name"/>
+                                            <span t-if="item.isSentToKitchen"
+                                                class="badge text-bg-warning text-dark"
+                                                style="font-size: 10px;">
+                                                Sent to Kitchen
+                                            </span>
+                                        </div>
+                                        <small class="text-muted">
+                                            Ordered: <strong t-esc="formatQty(item.qty)"/>
+                                            • <t t-esc="formatCurrency(item.perUnitIncl)"/> each
+                                        </small>
+                                        <small t-if="item.note" class="text-danger fst-italic" t-esc="item.note"/>
+                                    </div>
+                                </div>
+
+                                <!-- Quantity stepper -->
+                                <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                    <button type="button"
+                                        class="btn btn-sm btn-outline-secondary px-2 py-0"
+                                        t-att-disabled="item.cancelQty &lt;= 1"
+                                        t-on-click.stop="() => this.decreaseCancelQty(item)">
+                                        <i class="fa fa-minus"/>
+                                    </button>
+                                    <span class="px-2 fw-bold text-center" style="min-width: 28px;"
+                                        t-esc="formatQty(item.cancelQty)"/>
+                                    <button type="button"
+                                        class="btn btn-sm btn-outline-secondary px-2 py-0"
+                                        t-att-disabled="item.cancelQty &gt;= item.qty"
+                                        t-on-click.stop="() => this.increaseCancelQty(item)">
+                                        <i class="fa fa-plus"/>
+                                    </button>
+                                </div>
+                            </div>
+                        </t>
+                    </div>
+
+                    <div t-if="selectedItems.length &gt; 0"
+                        class="d-flex justify-content-between align-items-center mt-2 px-2 py-1 rounded bg-light small">
+                        <span>
+                            Cancelling <strong t-esc="selectedItems.length"/> item(s)
+                            <t t-if="allItemsSelected">
+                                <span class="text-danger fw-semibold"> (All items — full order will be cancelled)</span>
+                            </t>
+                        </span>
+                        <strong class="text-danger" t-esc="formatCurrency(selectedCancelTotal)"/>
+                    </div>
+                </div>
+
+                <!-- Mode 2: Cancel Full Order -->
+                <div t-if="state.mode === 'full'" class="cco-full-section">
+                    <div class="alert alert-danger mb-0">
+                        <div class="fw-bold mb-1">
+                            <i class="fa fa-exclamation-triangle me-1"/>
+                            Cancel entire order?
+                        </div>
+                        <div>
+                            This will cancel <strong t-esc="props.order?.pos_reference || props.order?.name"/>
+                            with total amount <strong t-esc="orderTotalFormatted"/> and free the table.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Optional Reason -->
+                <div class="mt-3">
+                    <label class="form-label small fw-semibold text-muted mb-1">
+                        Cancellation Reason (optional)
+                    </label>
+                    <input type="text"
+                        class="form-control form-control-sm"
+                        placeholder="e.g. Customer changed mind, out of stock..."
+                        t-model="state.reason"/>
+                </div>
+            </div>
+
+            <t t-set-slot="footer">
+                <div class="d-flex justify-content-end gap-2 w-100">
+                    <button type="button" class="btn btn-secondary" t-on-click="cancelPopup">
+                        Close
+                    </button>
+                    <button t-if="state.mode === 'items'"
+                        type="button"
+                        class="btn btn-danger"
+                        t-att-disabled="selectedItems.length === 0"
+                        t-on-click="confirmCancelItems">
+                        <t t-if="allItemsSelected">Cancel All Items &amp; Order</t>
+                        <t t-else="">Cancel Selected Items</t>
+                    </button>
+                    <button t-if="state.mode === 'full'"
+                        type="button"
+                        class="btn btn-danger"
+                        t-on-click="confirmCancelFullOrder">
+                        Cancel Full Order
+                    </button>
+                </div>
+            </t>
+        </Dialog>
+    </t>
+</templates>
