@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_users_form_sale_details_access" model="ir.ui.view">
+        <field name="name">res.users.form.sale.details.access</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='access_rights']" position="inside">
+                <separator string="Sale Details Permissions"/>
+                <group name="sale_details_access_group">
+                    <field name="has_sale_details_financial_access" widget="boolean_toggle"/>
+                    <field name="has_sale_details_manager_access" widget="boolean_toggle"/>
+                    <field name="restrict_sale_details_own_only" widget="boolean_toggle"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

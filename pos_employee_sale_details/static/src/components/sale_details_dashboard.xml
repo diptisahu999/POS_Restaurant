@@ -1,0 +1,1538 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="pos_employee_sale_details.SaleDetailsDashboard">
+        <div class="o_action o_view_controller o_sale_details_action h-100 d-flex flex-column">
+            <!-- Native Odoo Control Panel (Clean 2-Row Header, No Redundant Tabs) -->
+            <div class="o_control_panel d-flex flex-column gap-2 px-3 py-2 border-bottom bg-view">
+                <!-- Row 1: Title + Outlet Selector | Search + Filter Controls -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="fw-bold fs-5 text-body">Sale Details</span>
+                        <select class="form-select form-select-sm w-auto fw-semibold"
+                                t-att-value="state.filters.config_id"
+                                t-on-change="(ev) => this.onFilterChange('config_id', ev.target.value)">
+                            <option value="">All POS Outlets</option>
+                            <t t-foreach="state.options.outlets" t-as="out" t-key="out.id">
+                                <option t-att-value="out.id" t-att-selected="this.isSelected(state.filters.config_id, out.id)">
+                                    <t t-esc="out.name"/>
+                                </option>
+                            </t>
+                        </select>
+                        <span t-if="state.options.is_restricted_own_only" class="badge text-bg-warning">
+                            <i class="fa fa-lock me-1"/> Own Orders Only (<t t-esc="state.options.current_user_name"/>)
+                        </span>
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="input-group input-group-sm o_sd_search_group">
+                            <span class="input-group-text bg-view">
+                                <i class="oi oi-search text-muted"/>
+                            </span>
+                            <input type="text"
+                                   class="form-control"
+                                   placeholder="Search order, receipt, customer..."
+                                   t-att-value="state.filters.search"
+                                   t-on-input="onSearchInput"/>
+                        </div>
+                        <button type="button"
+                                class="btn btn-sm"
+                                t-att-class="state.showFilters ? 'btn-primary' : 'btn-secondary'"
+                                t-on-click="toggleFiltersPanel">
+                            <i class="fa fa-filter me-1"/> Filters
+                            <span t-if="activeFilterChips.length" class="badge text-bg-light ms-1" t-esc="activeFilterChips.length"/>
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm btn-secondary"
+                                t-if="hasNonDefaultFilters"
+                                t-on-click="clearAllFilters">
+                            <i class="fa fa-times me-1"/> Clear
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm btn-secondary"
+                                t-on-click="loadDashboard"
+                                t-att-disabled="state.loading"
+                                title="Refresh">
+                            <i t-attf-class="fa fa-refresh #{state.loading ? 'fa-spin' : ''}"/>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Row 2: Date Presets | Single Unified View / Report Selector + Exports -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="btn-group btn-group-sm" role="group">
+                        <t t-foreach="datePresets" t-as="dp" t-key="dp.key">
+                            <button type="button"
+                                    class="btn"
+                                    t-att-class="state.filters.date_preset === dp.key ? 'btn-primary' : 'btn-secondary'"
+                                    t-on-click="() => this.selectDatePreset(dp.key)">
+                                <t t-esc="dp.label"/>
+                            </button>
+                        </t>
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-center gap-1">
+                        <label class="small text-muted me-1 mb-0">View / Report:</label>
+                        <select class="form-select form-select-sm w-auto fw-semibold"
+                                t-att-value="state.selectedReport"
+                                t-on-change="(ev) => this.selectReportView(ev.target.value)">
+                            <t t-foreach="availableReports" t-as="rep" t-key="rep.key">
+                                <option t-att-value="rep.key" t-att-selected="state.selectedReport === rep.key">
+                                    <t t-esc="rep.label"/>
+                                </option>
+                            </t>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-secondary" t-on-click="() => this.downloadReport('xlsx')">
+                            <i class="fa fa-file-excel-o me-1"/> Excel
+                        </button>
+                        <button type="button" class="btn btn-sm btn-primary" t-on-click="() => this.downloadReport('pdf')">
+                            <i class="fa fa-file-pdf-o me-1"/> PDF
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Custom Range & Active Filter Facets Row (stays neatly below Row 2 without shifting buttons) -->
+                <div t-if="state.filters.date_preset === 'custom' or activeFilterChips.length"
+                     class="d-flex flex-wrap align-items-center gap-2 pt-1 border-top">
+                    <t t-if="state.filters.date_preset === 'custom'">
+                        <div class="d-inline-flex align-items-center gap-1">
+                            <span class="small fw-semibold text-muted">From:</span>
+                            <input type="date"
+                                   class="form-control form-control-sm w-auto"
+                                   t-att-value="state.filters.date_from"
+                                   t-on-change="(ev) => this.onFilterChange('date_from', ev.target.value)"/>
+                            <span class="small fw-semibold text-muted ms-1">To:</span>
+                            <input type="date"
+                                   class="form-control form-control-sm w-auto"
+                                   t-att-value="state.filters.date_to"
+                                   t-on-change="(ev) => this.onFilterChange('date_to', ev.target.value)"/>
+                        </div>
+                    </t>
+                    <t t-if="activeFilterChips.length">
+                        <span class="small text-muted">Active:</span>
+                        <t t-foreach="activeFilterChips" t-as="chip" t-key="chip.key">
+                            <span class="o_searchview_facet d-inline-flex align-items-center badge text-bg-light border">
+                                <span><strong t-esc="chip.label"/>: <t t-esc="chip.display"/></span>
+                                <button type="button" class="btn-close ms-1" style="font-size: 0.65em;"
+                                        aria-label="Remove" t-on-click="() => this.removeFilterChip(chip.key)"/>
+                            </span>
+                        </t>
+                    </t>
+                </div>
+            </div>
+
+            <!-- Main Scrollable Odoo Content -->
+            <div class="o_content flex-grow-1 overflow-auto p-3">
+                <!-- Advanced Filter Drawer -->
+                <div t-if="state.showFilters" class="border bg-view p-3 mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom">
+                        <span class="o_horizontal_separator mb-0">Advanced Filters</span>
+                        <button type="button" class="btn btn-link btn-sm p-0" t-on-click="clearAllFilters">
+                            Clear All Filters
+                        </button>
+                    </div>
+                    <div class="o_sd_filter_grid">
+                        <div>
+                            <label class="o_form_label small mb-1">POS Outlet</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.config_id"
+                                    t-on-change="(ev) => this.onFilterChange('config_id', ev.target.value)">
+                                <option value="">All Outlets</option>
+                                <t t-foreach="state.options.outlets" t-as="out" t-key="out.id">
+                                    <option t-att-value="out.id" t-att-selected="this.isSelected(state.filters.config_id, out.id)">
+                                        <t t-esc="out.name"/>
+                                    </option>
+                                </t>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">POS Session</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.session_id"
+                                    t-on-change="(ev) => this.onFilterChange('session_id', ev.target.value)">
+                                <option value="">All Sessions</option>
+                                <t t-foreach="filteredSessions" t-as="s" t-key="s.id">
+                                    <option t-att-value="s.id" t-att-selected="this.isSelected(state.filters.session_id, s.id)">
+                                        <t t-esc="s.name"/>
+                                    </option>
+                                </t>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Order Number</label>
+                            <input type="text" class="form-control form-control-sm" placeholder="e.g. 38023"
+                                   t-att-value="state.filters.order_number"
+                                   t-on-change="(ev) => this.onFilterChange('order_number', ev.target.value)"/>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Receipt Number</label>
+                            <input type="text" class="form-control form-control-sm" placeholder="e.g. 2638-1-..."
+                                   t-att-value="state.filters.receipt_number"
+                                   t-on-change="(ev) => this.onFilterChange('receipt_number', ev.target.value)"/>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Customer Name / Phone</label>
+                            <input type="text" class="form-control form-control-sm" placeholder="Customer..."
+                                   t-att-value="state.filters.customer_name"
+                                   t-on-change="(ev) => this.onFilterChange('customer_name', ev.target.value)"/>
+                        </div>
+
+                        <div t-if="state.options.can_view_all_employees">
+                            <label class="o_form_label small mb-1">Cashier / Employee</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.employee_filter"
+                                    t-on-change="(ev) => this.onFilterChange('employee_filter', ev.target.value)">
+                                <option value="all">All Cashiers</option>
+                                <t t-foreach="state.options.employees" t-as="emp" t-key="emp.value">
+                                    <option t-att-value="emp.value" t-att-selected="state.filters.employee_filter === emp.value">
+                                        <t t-esc="emp.label"/>
+                                    </option>
+                                </t>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Product Name</label>
+                            <input type="text" class="form-control form-control-sm" placeholder="Item name..."
+                                   t-att-value="state.filters.product_name"
+                                   t-on-change="(ev) => this.onFilterChange('product_name', ev.target.value)"/>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Product Category</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.category_id"
+                                    t-on-change="(ev) => this.onFilterChange('category_id', ev.target.value)">
+                                <option value="">All Categories</option>
+                                <t t-foreach="state.options.categories" t-as="c" t-key="c.id">
+                                    <option t-att-value="c.id" t-att-selected="this.isSelected(state.filters.category_id, c.id)">
+                                        <t t-esc="c.name"/>
+                                    </option>
+                                </t>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Floor / Area</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.floor_id"
+                                    t-on-change="(ev) => this.onFilterChange('floor_id', ev.target.value)">
+                                <option value="">All Floors</option>
+                                <t t-foreach="state.options.floors" t-as="f" t-key="f.id">
+                                    <option t-att-value="f.id" t-att-selected="this.isSelected(state.filters.floor_id, f.id)">
+                                        <t t-esc="f.name"/>
+                                    </option>
+                                </t>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Table Number</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.table_id"
+                                    t-on-change="(ev) => this.onFilterChange('table_id', ev.target.value)">
+                                <option value="">All Tables</option>
+                                <t t-foreach="filteredTables" t-as="t" t-key="t.id">
+                                    <option t-att-value="t.id" t-att-selected="this.isSelected(state.filters.table_id, t.id)">
+                                        <t t-esc="t.name"/>
+                                    </option>
+                                </t>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Order Type</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.order_type"
+                                    t-on-change="(ev) => this.onFilterChange('order_type', ev.target.value)">
+                                <t t-foreach="state.options.order_types" t-as="ot" t-key="ot.value">
+                                    <option t-att-value="ot.value" t-att-selected="state.filters.order_type === ot.value">
+                                        <t t-esc="ot.label"/>
+                                    </option>
+                                </t>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Order Status</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.order_status"
+                                    t-on-change="(ev) => this.onFilterChange('order_status', ev.target.value)">
+                                <option value="all">All Statuses</option>
+                                <option value="completed">Completed / Posted</option>
+                                <option value="draft">Open / Draft</option>
+                                <option value="cancelled">Cancelled</option>
+                                <option value="refunded">Refunded</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Payment Status</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.payment_status"
+                                    t-on-change="(ev) => this.onFilterChange('payment_status', ev.target.value)">
+                                <option value="all">All Payment Statuses</option>
+                                <option value="paid">Paid</option>
+                                <option value="partial">Partial</option>
+                                <option value="unpaid">Unpaid / Pending</option>
+                                <option value="refunded">Refunded</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Payment Method</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.payment_method_id"
+                                    t-on-change="(ev) => this.onFilterChange('payment_method_id', ev.target.value)">
+                                <option value="">All Payment Methods</option>
+                                <t t-foreach="state.options.payment_methods" t-as="pm" t-key="pm.id">
+                                    <option t-att-value="pm.id" t-att-selected="this.isSelected(state.filters.payment_method_id, pm.id)">
+                                        <t t-esc="pm.name"/>
+                                    </option>
+                                </t>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="o_form_label small mb-1">Refund Status</label>
+                            <select class="form-select form-select-sm"
+                                    t-att-value="state.filters.refund_status"
+                                    t-on-change="(ev) => this.onFilterChange('refund_status', ev.target.value)">
+                                <option value="all">All Orders</option>
+                                <option value="regular_only">Regular Orders Only</option>
+                                <option value="refund_only">Refund Orders Only</option>
+                                <option value="has_refunds">Orders With Refunds</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Loading State -->
+                <div t-if="state.loading" class="text-center py-5 text-muted">
+                    <i class="fa fa-spinner fa-spin fa-2x mb-2"/>
+                    <div>Loading POS outlet sales data...</div>
+                </div>
+
+                <t t-if="!state.loading">
+                    <!-- ========================================================= -->
+                    <!-- VIEW: COMPLETE SALES OVERVIEW                             -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'complete_sales'">
+                        <!-- Outlet-Wise Summary Table -->
+                        <div class="border bg-view mb-3">
+                            <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
+                                <span class="fw-bold">POS Outlet Summary</span>
+                                <span class="small text-muted">Click an outlet row to filter</span>
+                            </div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>POS Outlet</th>
+                                            <th class="text-end">Orders</th>
+                                            <th class="text-end">Done</th>
+                                            <th class="text-end">Open</th>
+                                            <th class="text-end">Cancelled</th>
+                                            <th class="text-end">Covers</th>
+                                            <th class="text-end">APC</th>
+                                            <th class="text-end">Gross</th>
+                                            <th class="text-end">Disc</th>
+                                            <th class="text-end">Net</th>
+                                            <th class="text-end">Tax</th>
+                                            <th class="text-end">Total Sales</th>
+                                            <th class="text-end">Collected</th>
+                                            <th class="text-end">Pending</th>
+                                            <th class="text-end">NC</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="state.outletSummary" t-as="os" t-key="os.config_id">
+                                            <tr class="o_sd_row"
+                                                t-att-class="this.isSelected(state.filters.config_id, os.config_id) ? 'table-active' : ''"
+                                                t-on-click="() => this.toggleOutletRow(os.config_id)">
+                                                <td class="fw-semibold text-primary text-nowrap" t-esc="os.outlet_name"/>
+                                                <td class="text-end" t-esc="fmtInt(os.total_orders)"/>
+                                                <td class="text-end text-success" t-esc="fmtInt(os.completed_orders)"/>
+                                                <td class="text-end text-info" t-esc="fmtInt(os.pending_orders)"/>
+                                                <td class="text-end text-danger" t-esc="fmtInt(os.cancelled_orders)"/>
+                                                <td class="text-end" t-esc="fmtInt(os.covers)"/>
+                                                <td class="text-end" t-esc="fmtCur(os.apc)"/>
+                                                <td class="text-end" t-esc="fmtCur(os.gross_sales)"/>
+                                                <td class="text-end text-warning" t-esc="fmtCur(os.discounts)"/>
+                                                <td class="text-end" t-esc="fmtCur(os.net_sales)"/>
+                                                <td class="text-end" t-esc="fmtCur(os.tax)"/>
+                                                <td class="text-end fw-bold" t-esc="fmtCur(os.total_sales)"/>
+                                                <td class="text-end text-success fw-semibold" t-esc="fmtCur(os.collected)"/>
+                                                <td class="text-end text-danger" t-esc="fmtCur(os.pending_amount)"/>
+                                                <td class="text-end" t-esc="fmtCur(os.nc_amount)"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- 15 Summary KPI Cards -->
+                        <div class="o_sd_kpi_grid mb-3">
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Total Sales</div>
+                                <div class="fs-5 fw-bold text-primary mt-1" t-esc="fmtCur(state.summary.total_sales)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Total Orders</div>
+                                <div class="fs-5 fw-bold mt-1" t-esc="fmtInt(state.summary.total_orders)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Completed Orders</div>
+                                <div class="fs-5 fw-bold text-success mt-1" t-esc="fmtInt(state.summary.completed_orders)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Cancelled Orders</div>
+                                <div class="fs-5 fw-bold text-danger mt-1" t-esc="fmtInt(state.summary.cancelled_orders)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Refunded Orders</div>
+                                <div class="fs-5 fw-bold text-warning mt-1" t-esc="fmtInt(state.summary.refunded_orders)"/>
+                            </div>
+
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Gross Sales</div>
+                                <div class="fs-5 fw-bold mt-1" t-esc="fmtCur(state.summary.gross_sales)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Total Discounts</div>
+                                <div class="fs-5 fw-bold text-warning mt-1" t-esc="fmtCur(state.summary.total_discounts)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Net Sales</div>
+                                <div class="fs-5 fw-bold mt-1" t-esc="fmtCur(state.summary.net_sales)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Total Tax Collected</div>
+                                <div class="fs-5 fw-bold mt-1" t-esc="fmtCur(state.summary.total_tax)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Total Payments Collected</div>
+                                <div class="fs-5 fw-bold text-primary mt-1" t-esc="fmtCur(state.summary.total_payments_collected)"/>
+                            </div>
+
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Pending Payments</div>
+                                <div class="fs-5 fw-bold text-danger mt-1" t-esc="fmtCur(state.summary.pending_payments)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Cash Collected</div>
+                                <div class="fs-5 fw-bold text-success mt-1" t-esc="fmtCur(state.summary.cash_collected)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Card Payments</div>
+                                <div class="fs-5 fw-bold mt-1" t-esc="fmtCur(state.summary.card_payments)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">UPI Payments</div>
+                                <div class="fs-5 fw-bold text-info mt-1" t-esc="fmtCur(state.summary.upi_payments)"/>
+                            </div>
+                            <div class="border bg-view p-2 px-3">
+                                <div class="text-muted small text-uppercase fw-semibold">Other Payments</div>
+                                <div class="fs-5 fw-bold mt-1" t-esc="fmtCur(state.summary.other_payments)"/>
+                            </div>
+                        </div>
+
+                        <!-- Charts Row -->
+                        <div class="row g-2 mb-3">
+                            <div class="col-12 col-lg-7">
+                                <div class="border bg-view p-3 h-100">
+                                    <div class="fw-bold small text-uppercase text-muted mb-2">
+                                        Date-Wise Sales &amp; Payment Collections
+                                    </div>
+                                    <div class="o_sd_chart_box">
+                                        <canvas t-ref="dateChartCanvas"/>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-lg-5">
+                                <div class="border bg-view p-3 h-100">
+                                    <div class="d-flex justify-content-between align-items-center mb-2 gap-2 flex-wrap">
+                                        <span class="fw-bold small text-uppercase text-muted">Breakdown</span>
+                                        <div class="btn-group btn-group-sm">
+                                            <button type="button" class="btn"
+                                                    t-att-class="state.chartTab === 'payment' ? 'btn-primary' : 'btn-secondary'"
+                                                    t-on-click="() => this.switchChartTab('payment')">Payments</button>
+                                            <button type="button" class="btn"
+                                                    t-att-class="state.chartTab === 'outlet' ? 'btn-primary' : 'btn-secondary'"
+                                                    t-on-click="() => this.switchChartTab('outlet')">Outlets</button>
+                                            <button type="button" class="btn"
+                                                    t-att-class="state.chartTab === 'order_type' ? 'btn-primary' : 'btn-secondary'"
+                                                    t-on-click="() => this.switchChartTab('order_type')">Types</button>
+                                            <button type="button" class="btn"
+                                                    t-att-class="state.chartTab === 'category' ? 'btn-primary' : 'btn-secondary'"
+                                                    t-on-click="() => this.switchChartTab('category')">Categories</button>
+                                        </div>
+                                    </div>
+                                    <div class="o_sd_chart_box">
+                                        <canvas t-ref="breakdownChartCanvas"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Money Flow & Financial Analysis -->
+                        <t t-call="pos_employee_sale_details.MoneyFlowBlock"/>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: ORDER-WISE OR COMPLETE SALES ORDERS TABLE           -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'complete_sales' or state.selectedReport === 'order_wise'">
+                        <div class="border bg-view">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center px-3 py-2 border-bottom gap-2">
+                                <div>
+                                    <span class="fw-bold">Detailed POS Sales Records</span>
+                                    <span class="text-muted small ms-2">
+                                        Showing <t t-esc="state.orders.length"/> of <t t-esc="state.pagination.total_count"/> (click an order to view details)
+                                    </span>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="small text-muted">Rows:</span>
+                                    <select class="form-select form-select-sm w-auto"
+                                            t-att-value="state.pagination.page_size"
+                                            t-on-change="(ev) => this.changePageSize(ev.target.value)">
+                                        <option value="15">15</option>
+                                        <option value="25">25</option>
+                                        <option value="50">50</option>
+                                        <option value="100">100</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover table-striped mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <t t-foreach="tableColumns" t-as="col" t-key="col.key">
+                                                <th class="o_sd_sortable"
+                                                    t-att-class="col.align === 'right' ? 'text-end' : (col.align === 'center' ? 'text-center' : '')"
+                                                    t-on-click="() => this.sortBy(col.key)">
+                                                    <t t-esc="col.label"/>
+                                                    <i t-if="state.sortBy === col.key"
+                                                       t-attf-class="fa ms-1 #{state.sortDir === 'asc' ? 'fa-sort-asc' : 'fa-sort-desc'} text-primary"/>
+                                                </th>
+                                            </t>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.orders.length">
+                                            <td colspan="18" class="text-center py-4 text-muted">
+                                                No POS orders match the selected filters.
+                                            </td>
+                                        </tr>
+                                        <t t-foreach="state.orders" t-as="ord" t-key="ord.id">
+                                            <tr class="o_sd_row" t-on-click="() => this.openOrderDetails(ord.id)">
+                                                <td class="fw-semibold text-primary text-nowrap" t-esc="ord.order_number"/>
+                                                <td class="text-nowrap" t-esc="ord.receipt_number"/>
+                                                <td class="text-nowrap" t-esc="ord.date_order_display"/>
+                                                <td class="text-nowrap" t-esc="ord.config_name"/>
+                                                <td t-esc="ord.employee_name"/>
+                                                <td t-esc="ord.customer_name"/>
+                                                <td class="text-center text-nowrap" t-esc="ord.table_label"/>
+                                                <td class="text-nowrap" t-esc="ord.floor_name"/>
+                                                <td class="text-center text-nowrap">
+                                                    <span class="badge text-bg-light border" t-esc="ord.order_type_label"/>
+                                                </td>
+                                                <td class="text-end" t-esc="ord.item_count"/>
+                                                <td class="text-end" t-esc="fmtInt(ord.total_qty)"/>
+                                                <td class="text-end" t-esc="fmtCur(ord.subtotal)"/>
+                                                <td class="text-end text-warning" t-esc="fmtCur(ord.discount)"/>
+                                                <td class="text-end" t-esc="fmtCur(ord.tax)"/>
+                                                <td class="text-end fw-semibold" t-esc="fmtCur(ord.total_amount)"/>
+                                                <td class="text-end fw-semibold text-success" t-esc="fmtCur(ord.amount_paid)"/>
+                                                <td>
+                                                    <span t-esc="ord.payment_methods_label"/>
+                                                    <span t-if="ord.is_split_payment" class="badge text-bg-info ms-1">Split</span>
+                                                </td>
+                                                <td class="text-center text-nowrap">
+                                                    <span t-attf-class="badge text-bg-#{ord.status_badge}" t-esc="ord.status_label"/>
+                                                    <span t-if="ord.has_refund" class="badge text-bg-warning ms-1">Ref</span>
+                                                </td>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="d-flex flex-wrap justify-content-between align-items-center px-3 py-2 border-top bg-view gap-2">
+                                <div class="small text-muted">
+                                    Page <strong t-esc="state.pagination.page"/> of <strong t-esc="state.pagination.total_pages"/>
+                                    (<t t-esc="state.pagination.total_count"/> records)
+                                </div>
+                                <div class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-secondary"
+                                            t-att-disabled="state.pagination.page &lt;= 1"
+                                            t-on-click="() => this.goToPage(1)">First</button>
+                                    <button type="button" class="btn btn-secondary"
+                                            t-att-disabled="state.pagination.page &lt;= 1"
+                                            t-on-click="() => this.goToPage(state.pagination.page - 1)">Prev</button>
+                                    <button type="button" class="btn btn-secondary"
+                                            t-att-disabled="state.pagination.page &gt;= state.pagination.total_pages"
+                                            t-on-click="() => this.goToPage(state.pagination.page + 1)">Next</button>
+                                    <button type="button" class="btn btn-secondary"
+                                            t-att-disabled="state.pagination.page &gt;= state.pagination.total_pages"
+                                            t-on-click="() => this.goToPage(state.pagination.total_pages)">Last</button>
+                                </div>
+                            </div>
+                        </div>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: COVER ANALYSIS - YTD                                -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'cover_analysis'">
+                        <div class="border bg-view">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center px-3 py-2 border-bottom gap-2">
+                                <div>
+                                    <span class="fw-bold">Cover Analysis - YTD</span>
+                                    <span class="text-muted small ms-2">Outlet-wise Covers, Sales &amp; Average Per Cover (APC)</span>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <label class="small text-muted mb-0">For Date:</label>
+                                    <input type="date" class="form-control form-control-sm w-auto"
+                                           t-att-value="state.filters.cover_date || state.coverAnalysis.for_date"
+                                           t-on-change="(ev) => this.onFilterChange('cover_date', ev.target.value)"/>
+                                </div>
+                            </div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-bordered table-hover mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th rowspan="2" class="align-middle">Outlet</th>
+                                            <th colspan="3" class="text-center">For the Day (<t t-esc="state.coverAnalysis.for_date_display"/>)</th>
+                                            <th colspan="3" class="text-center">For the Month</th>
+                                            <th colspan="3" class="text-center">For the Year (YTD)</th>
+                                        </tr>
+                                        <tr>
+                                            <th class="text-end">Covers</th>
+                                            <th class="text-end">Sales</th>
+                                            <th class="text-end">APC</th>
+                                            <th class="text-end">Covers</th>
+                                            <th class="text-end">Sales</th>
+                                            <th class="text-end">APC</th>
+                                            <th class="text-end">Covers</th>
+                                            <th class="text-end">Sales</th>
+                                            <th class="text-end">APC</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="state.coverAnalysis.rows" t-as="ca" t-key="ca.config_id">
+                                            <tr>
+                                                <td class="fw-semibold" t-esc="ca.outlet_name"/>
+                                                <td class="text-end" t-esc="fmtInt(ca.day_covers)"/>
+                                                <td class="text-end" t-esc="fmtCur(ca.day_sales)"/>
+                                                <td class="text-end" t-esc="fmtCur(ca.day_apc)"/>
+                                                <td class="text-end" t-esc="fmtInt(ca.month_covers)"/>
+                                                <td class="text-end" t-esc="fmtCur(ca.month_sales)"/>
+                                                <td class="text-end" t-esc="fmtCur(ca.month_apc)"/>
+                                                <td class="text-end" t-esc="fmtInt(ca.year_covers)"/>
+                                                <td class="text-end fw-semibold" t-esc="fmtCur(ca.year_sales)"/>
+                                                <td class="text-end" t-esc="fmtCur(ca.year_apc)"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                    <tfoot>
+                                        <tr class="table-light fw-bold">
+                                            <td>Total</td>
+                                            <td class="text-end" t-esc="fmtInt(state.coverAnalysis.totals.day_covers)"/>
+                                            <td class="text-end" t-esc="fmtCur(state.coverAnalysis.totals.day_sales)"/>
+                                            <td class="text-end" t-esc="fmtCur(state.coverAnalysis.totals.day_apc)"/>
+                                            <td class="text-end" t-esc="fmtInt(state.coverAnalysis.totals.month_covers)"/>
+                                            <td class="text-end" t-esc="fmtCur(state.coverAnalysis.totals.month_sales)"/>
+                                            <td class="text-end" t-esc="fmtCur(state.coverAnalysis.totals.month_apc)"/>
+                                            <td class="text-end" t-esc="fmtInt(state.coverAnalysis.totals.year_covers)"/>
+                                            <td class="text-end" t-esc="fmtCur(state.coverAnalysis.totals.year_sales)"/>
+                                            <td class="text-end" t-esc="fmtCur(state.coverAnalysis.totals.year_apc)"/>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </div>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: DAY SUMMARY / DATE-WISE                             -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'date_wise'">
+                        <div class="border bg-view">
+                            <div class="px-3 py-2 border-bottom fw-bold">Day Summary / Date-Wise Sales</div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover table-striped mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Date</th>
+                                            <th class="text-end">Orders</th>
+                                            <th class="text-end">Completed</th>
+                                            <th class="text-end">Cancelled</th>
+                                            <th class="text-end">Refunded</th>
+                                            <th class="text-end">Gross</th>
+                                            <th class="text-end">Discounts</th>
+                                            <th class="text-end">Net Sales</th>
+                                            <th class="text-end">Tax</th>
+                                            <th class="text-end">Total Sales</th>
+                                            <th class="text-end">Collected</th>
+                                            <th class="text-end">Cash</th>
+                                            <th class="text-end">Card</th>
+                                            <th class="text-end">UPI</th>
+                                            <th class="text-end">Other</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.dateWiseRows.length">
+                                            <td colspan="15" class="text-center py-4 text-muted">No date-wise sales found for selected filters.</td>
+                                        </tr>
+                                        <t t-foreach="state.dateWiseRows" t-as="dw" t-key="dw.date">
+                                            <tr>
+                                                <td class="fw-semibold text-nowrap" t-esc="dw.date"/>
+                                                <td class="text-end" t-esc="fmtInt(dw.total_orders)"/>
+                                                <td class="text-end text-success" t-esc="fmtInt(dw.completed)"/>
+                                                <td class="text-end text-danger" t-esc="fmtInt(dw.cancelled)"/>
+                                                <td class="text-end text-warning" t-esc="fmtInt(dw.refunded)"/>
+                                                <td class="text-end" t-esc="fmtCur(dw.gross_sales)"/>
+                                                <td class="text-end text-warning" t-esc="fmtCur(dw.discounts)"/>
+                                                <td class="text-end" t-esc="fmtCur(dw.net_sales)"/>
+                                                <td class="text-end" t-esc="fmtCur(dw.tax)"/>
+                                                <td class="text-end fw-bold" t-esc="fmtCur(dw.total_sales)"/>
+                                                <td class="text-end text-success fw-semibold" t-esc="fmtCur(dw.collected)"/>
+                                                <td class="text-end" t-esc="fmtCur(dw.cash)"/>
+                                                <td class="text-end" t-esc="fmtCur(dw.card)"/>
+                                                <td class="text-end" t-esc="fmtCur(dw.upi)"/>
+                                                <td class="text-end" t-esc="fmtCur(dw.other)"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: PENDING KOT & CHECKS                                -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'pending_kot_check'">
+                        <div class="border bg-view">
+                            <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
+                                <span class="fw-bold">Pending KOT, Pending NoCharge KOT &amp; Pending Checks</span>
+                                <span class="badge text-bg-warning" t-esc="state.pendingKotsChecks.length + ' Open'"/>
+                            </div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover table-striped mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Type</th>
+                                            <th>Outlet</th>
+                                            <th>Order #</th>
+                                            <th>Table / Floor</th>
+                                            <th>KOT #</th>
+                                            <th>Kitchen</th>
+                                            <th>Cashier</th>
+                                            <th>Date &amp; Time</th>
+                                            <th class="text-end">Total</th>
+                                            <th class="text-end">Paid</th>
+                                            <th class="text-end">Pending</th>
+                                            <th>Items</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.pendingKotsChecks.length">
+                                            <td colspan="12" class="text-center py-4 text-muted">No pending KOTs or unsettled checks in this period.</td>
+                                        </tr>
+                                        <t t-foreach="state.pendingKotsChecks" t-as="pk" t-key="pk.id">
+                                            <tr class="o_sd_row" t-on-click="() => this.openOrderDetails(pk.id)">
+                                                <td class="text-nowrap"><span class="badge text-bg-warning" t-esc="pk.pending_type"/></td>
+                                                <td class="text-nowrap" t-esc="pk.outlet_name"/>
+                                                <td class="fw-semibold text-primary text-nowrap" t-esc="pk.order_number"/>
+                                                <td class="text-nowrap"><t t-esc="pk.table_label"/> (<t t-esc="pk.floor_name"/>)</td>
+                                                <td class="text-nowrap" t-esc="pk.kot_numbers"/>
+                                                <td class="text-nowrap"><span class="badge text-bg-info" t-esc="pk.kitchen_state"/></td>
+                                                <td class="text-nowrap" t-esc="pk.employee_name"/>
+                                                <td class="text-nowrap" t-esc="pk.date_order"/>
+                                                <td class="text-end text-nowrap" t-esc="fmtCur(pk.total_amount)"/>
+                                                <td class="text-end text-success text-nowrap" t-esc="fmtCur(pk.amount_paid)"/>
+                                                <td class="text-end fw-bold text-danger text-nowrap" t-esc="fmtCur(pk.pending_amount)"/>
+                                                <td style="min-width: 180px; max-width: 280px;" t-esc="pk.items_summary"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: CASHIERWISE SALES & COLLECTION                      -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'cashier_wise'">
+                        <div class="border bg-view mb-3">
+                            <div class="px-3 py-2 border-bottom fw-bold">
+                                Cashierwise Sales Summary &amp; Currencywise Collection
+                            </div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover table-striped mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Cashier</th>
+                                            <th>Outlet</th>
+                                            <th class="text-end">Orders</th>
+                                            <th class="text-end">Covers</th>
+                                            <th class="text-end">Gross</th>
+                                            <th class="text-end">Disc</th>
+                                            <th class="text-end">Net</th>
+                                            <th class="text-end">Tax</th>
+                                            <th class="text-end">Total Sales</th>
+                                            <th class="text-end">Cash</th>
+                                            <th class="text-end">Card</th>
+                                            <th class="text-end">UPI</th>
+                                            <th class="text-end">Other / NC</th>
+                                            <th class="text-end">Collected</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.cashierSummary.length">
+                                            <td colspan="14" class="text-center py-3 text-muted">No cashier records found.</td>
+                                        </tr>
+                                        <t t-foreach="state.cashierSummary" t-as="cs" t-key="cs_index">
+                                            <tr>
+                                                <td class="fw-semibold" t-esc="cs.cashier_name"/>
+                                                <td t-esc="cs.outlet_name"/>
+                                                <td class="text-end" t-esc="fmtInt(cs.total_orders)"/>
+                                                <td class="text-end" t-esc="fmtInt(cs.covers)"/>
+                                                <td class="text-end" t-esc="fmtCur(cs.gross_sales)"/>
+                                                <td class="text-end text-warning" t-esc="fmtCur(cs.discounts)"/>
+                                                <td class="text-end" t-esc="fmtCur(cs.net_sales)"/>
+                                                <td class="text-end" t-esc="fmtCur(cs.tax)"/>
+                                                <td class="text-end fw-bold" t-esc="fmtCur(cs.total_sales)"/>
+                                                <td class="text-end" t-esc="fmtCur(cs.cash)"/>
+                                                <td class="text-end" t-esc="fmtCur(cs.card)"/>
+                                                <td class="text-end" t-esc="fmtCur(cs.upi)"/>
+                                                <td class="text-end" t-esc="fmtCur(cs.other + cs.online)"/>
+                                                <td class="text-end fw-semibold text-success" t-esc="fmtCur(cs.total_collected)"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="border bg-view">
+                            <div class="px-3 py-2 border-bottom fw-bold">Check Resettlement History</div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Order #</th>
+                                            <th>Receipt</th>
+                                            <th>Outlet</th>
+                                            <th>Resettled On</th>
+                                            <th>By</th>
+                                            <th>Previous Settlement</th>
+                                            <th>Updated Settlement</th>
+                                            <th>Reason</th>
+                                            <th class="text-end">Total</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.resettlements.length">
+                                            <td colspan="9" class="text-center py-3 text-muted">No payment resettlements recorded for current filters.</td>
+                                        </tr>
+                                        <t t-foreach="state.resettlements" t-as="rs" t-key="rs_index">
+                                            <tr class="o_sd_row" t-on-click="() => this.openOrderDetails(rs.order_id)">
+                                                <td class="fw-semibold text-primary" t-esc="rs.order_number"/>
+                                                <td t-esc="rs.receipt_number"/>
+                                                <td t-esc="rs.outlet_name"/>
+                                                <td t-esc="rs.resettled_at"/>
+                                                <td t-esc="rs.resettled_by"/>
+                                                <td t-esc="rs.old_payments"/>
+                                                <td class="fw-semibold" t-esc="rs.new_payments"/>
+                                                <td t-esc="rs.reason"/>
+                                                <td class="text-end fw-semibold" t-esc="fmtCur(rs.amount_total)"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: PAYMENT METHOD / SETTLEMENT                         -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'payment_method_wise'">
+                        <div class="border bg-view mb-3">
+                            <div class="px-3 py-2 border-bottom fw-bold">Payment Method-Wise Settlement</div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Payment Method</th>
+                                            <th>Type</th>
+                                            <th class="text-end">Transactions</th>
+                                            <th class="text-end">Split Orders</th>
+                                            <th class="text-end">Gross Collected</th>
+                                            <th class="text-end">Refunds</th>
+                                            <th class="text-end">Net Collected</th>
+                                            <th class="text-end">Share %</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="state.paymentMethodsReport" t-as="pmr" t-key="pmr.method_name">
+                                            <tr>
+                                                <td class="fw-semibold" t-esc="pmr.method_name"/>
+                                                <td t-esc="pmr.bucket"/>
+                                                <td class="text-end" t-esc="fmtInt(pmr.tx_count)"/>
+                                                <td class="text-end" t-esc="fmtInt(pmr.split_count)"/>
+                                                <td class="text-end" t-esc="fmtCur(pmr.gross_collected)"/>
+                                                <td class="text-end text-danger" t-esc="fmtCur(pmr.refund_amount)"/>
+                                                <td class="text-end fw-semibold" t-esc="fmtCur(pmr.net_collected)"/>
+                                                <td class="text-end" t-esc="pmr.share_pct + '%'"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <t t-call="pos_employee_sale_details.MoneyFlowBlock"/>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: SESSION SALES                                       -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'pos_session'">
+                        <div class="border bg-view">
+                            <div class="px-3 py-2 border-bottom fw-bold">POS Session Sales</div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Session</th>
+                                            <th>Outlet</th>
+                                            <th>Opened By</th>
+                                            <th>Start</th>
+                                            <th>Stop</th>
+                                            <th>State</th>
+                                            <th class="text-end">Orders</th>
+                                            <th class="text-end">Covers</th>
+                                            <th class="text-end">Gross</th>
+                                            <th class="text-end">Disc</th>
+                                            <th class="text-end">Net</th>
+                                            <th class="text-end">Tax</th>
+                                            <th class="text-end">Total Sales</th>
+                                            <th class="text-end">Collected</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="state.sessionSales" t-as="ss" t-key="ss.session_name">
+                                            <tr>
+                                                <td class="fw-semibold" t-esc="ss.session_name"/>
+                                                <td t-esc="ss.config_name"/>
+                                                <td t-esc="ss.opened_by"/>
+                                                <td t-esc="ss.start_at"/>
+                                                <td t-esc="ss.stop_at"/>
+                                                <td><span class="badge text-bg-light border" t-esc="ss.state"/></td>
+                                                <td class="text-end" t-esc="fmtInt(ss.total_orders)"/>
+                                                <td class="text-end" t-esc="fmtInt(ss.covers)"/>
+                                                <td class="text-end" t-esc="fmtCur(ss.gross_sales)"/>
+                                                <td class="text-end text-warning" t-esc="fmtCur(ss.discounts)"/>
+                                                <td class="text-end" t-esc="fmtCur(ss.net_sales)"/>
+                                                <td class="text-end" t-esc="fmtCur(ss.tax)"/>
+                                                <td class="text-end fw-semibold" t-esc="fmtCur(ss.total_sales)"/>
+                                                <td class="text-end text-success" t-esc="fmtCur(ss.payments_collected)"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: CASH COLLECTION                                     -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'cash_collection'">
+                        <t t-call="pos_employee_sale_details.MoneyFlowBlock"/>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: NO CHARGE (NC) SUMMARY (SEPARATE FROM CANCELLATION) -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'nc_summary'">
+                        <div class="border bg-view">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center px-3 py-2 border-bottom gap-2">
+                                <div>
+                                    <span class="fw-bold">No Charge (NC) / Complimentary Orders</span>
+                                    <span class="text-muted small ms-2">Complimentary bills (separate from cancellations)</span>
+                                </div>
+                                <div class="small fw-semibold">
+                                    Orders: <strong t-esc="state.ncOrders.length"/>
+                                    <span class="mx-2">|</span>
+                                    Total Waived: <strong class="text-primary" t-esc="fmtCur(ncTotalAmount)"/>
+                                </div>
+                            </div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover table-striped mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Order #</th>
+                                            <th>Bill #</th>
+                                            <th>Date &amp; Time</th>
+                                            <th>Outlet</th>
+                                            <th>Table</th>
+                                            <th>Cashier</th>
+                                            <th>Customer</th>
+                                            <th class="text-end">NC Amount</th>
+                                            <th>NC Reason</th>
+                                            <th>Status</th>
+                                            <th>Items</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.ncOrders.length">
+                                            <td colspan="11" class="text-center py-4 text-muted">No No Charge (NC) orders found.</td>
+                                        </tr>
+                                        <t t-foreach="state.ncOrders" t-as="nc" t-key="nc.id">
+                                            <tr class="o_sd_row" t-on-click="() => this.openOrderDetails(nc.id)">
+                                                <td class="fw-semibold text-primary text-nowrap" t-esc="nc.order_number"/>
+                                                <td class="text-nowrap" t-esc="nc.bill_number"/>
+                                                <td class="text-nowrap" t-esc="nc.date_order"/>
+                                                <td class="text-nowrap" t-esc="nc.outlet_name"/>
+                                                <td class="text-nowrap" t-esc="nc.table_label"/>
+                                                <td class="text-nowrap" t-esc="nc.cashier_name"/>
+                                                <td t-esc="nc.customer_name"/>
+                                                <td class="text-end fw-semibold text-nowrap" t-esc="fmtCur(nc.nc_amount)"/>
+                                                <td><span class="badge text-bg-light border text-dark" t-esc="nc.nc_reason"/></td>
+                                                <td class="text-nowrap"><span class="badge text-bg-info" t-esc="nc.status_label"/></td>
+                                                <td style="min-width: 180px; max-width: 280px;" t-esc="nc.items_summary"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: REFUNDS & CANCELLATIONS                             -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'refund_cancellation'">
+                        <div class="border bg-view mb-3">
+                            <div class="px-3 py-2 border-bottom fw-bold">Refunds &amp; Check Cancellations</div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover table-striped mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Type</th>
+                                            <th>Outlet</th>
+                                            <th>Order #</th>
+                                            <th>Receipt #</th>
+                                            <th>Date &amp; Time</th>
+                                            <th>Cashier</th>
+                                            <th>Table</th>
+                                            <th>Orig. Order</th>
+                                            <th class="text-end">Amount</th>
+                                            <th>Notes</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.cancelledOrders.length">
+                                            <td colspan="11" class="text-center py-3 text-muted">No refunds or cancelled checks found.</td>
+                                        </tr>
+                                        <t t-foreach="state.cancelledOrders" t-as="co" t-key="co.id">
+                                            <tr class="o_sd_row" t-on-click="() => this.openOrderDetails(co.id)">
+                                                <td class="text-nowrap"><span t-attf-class="badge text-bg-#{co.record_type === 'Refund' ? 'warning' : 'danger'}" t-esc="co.record_type"/></td>
+                                                <td class="text-nowrap" t-esc="co.outlet_name"/>
+                                                <td class="fw-semibold text-primary text-nowrap" t-esc="co.order_number"/>
+                                                <td class="text-nowrap" t-esc="co.receipt_number"/>
+                                                <td class="text-nowrap" t-esc="co.date_order"/>
+                                                <td class="text-nowrap" t-esc="co.employee_name"/>
+                                                <td class="text-nowrap" t-esc="co.table_label"/>
+                                                <td class="text-nowrap" t-esc="co.original_order_ref"/>
+                                                <td class="text-end fw-semibold text-nowrap" t-esc="fmtCur(co.total_amount)"/>
+                                                <td t-esc="co.reason"/>
+                                                <td class="text-nowrap" t-esc="co.status"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="border bg-view">
+                            <div class="px-3 py-2 border-bottom fw-bold">Cancelled Items Log (KOT Item Cancellations)</div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Order #</th>
+                                            <th>Outlet</th>
+                                            <th>Table</th>
+                                            <th>Date &amp; Time</th>
+                                            <th>Cancelled Item</th>
+                                            <th class="text-end">Qty</th>
+                                            <th>Note</th>
+                                            <th>Cashier</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.cancelledItems.length">
+                                            <td colspan="8" class="text-center py-3 text-muted">No individual cancelled items recorded.</td>
+                                        </tr>
+                                        <t t-foreach="state.cancelledItems" t-as="ci" t-key="ci_index">
+                                            <tr class="o_sd_row" t-on-click="() => this.openOrderDetails(ci.order_id)">
+                                                <td class="fw-semibold text-primary text-nowrap" t-esc="ci.order_number"/>
+                                                <td class="text-nowrap" t-esc="ci.outlet_name"/>
+                                                <td class="text-nowrap" t-esc="ci.table_label"/>
+                                                <td class="text-nowrap" t-esc="ci.date_time"/>
+                                                <td class="text-danger" t-esc="ci.product_name"/>
+                                                <td class="text-end" t-esc="ci.qty"/>
+                                                <td t-esc="ci.note"/>
+                                                <td class="text-nowrap" t-esc="ci.cashier_name"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: ITEM SALE REPORT (PRODUCT-WISE)                     -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'product_wise'">
+                        <div class="border bg-view">
+                            <div class="px-3 py-2 border-bottom fw-bold">Item Sale Report (Product-Wise)</div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover table-striped mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Product Name</th>
+                                            <th>Category</th>
+                                            <th class="text-end">Orders</th>
+                                            <th class="text-end">Sold Qty</th>
+                                            <th class="text-end">Ref Qty</th>
+                                            <th class="text-end">Net Qty</th>
+                                            <th class="text-end">Avg Price</th>
+                                            <th class="text-end">Gross</th>
+                                            <th class="text-end">Discounts</th>
+                                            <th class="text-end">Net Subtotal</th>
+                                            <th class="text-end">Tax</th>
+                                            <th class="text-end">Total (Incl. Tax)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="state.itemSales" t-as="it" t-key="it.product_name">
+                                            <tr>
+                                                <td class="fw-semibold" t-esc="it.product_name"/>
+                                                <td t-esc="it.category_name"/>
+                                                <td class="text-end" t-esc="fmtInt(it.orders_count)"/>
+                                                <td class="text-end" t-esc="fmtInt(it.sold_qty)"/>
+                                                <td class="text-end text-danger" t-esc="fmtInt(it.refunded_qty)"/>
+                                                <td class="text-end fw-semibold" t-esc="fmtInt(it.net_qty)"/>
+                                                <td class="text-end" t-esc="fmtCur(it.avg_price)"/>
+                                                <td class="text-end" t-esc="fmtCur(it.gross_amount)"/>
+                                                <td class="text-end text-warning" t-esc="fmtCur(it.discount_amount)"/>
+                                                <td class="text-end" t-esc="fmtCur(it.net_subtotal)"/>
+                                                <td class="text-end" t-esc="fmtCur(it.tax_amount)"/>
+                                                <td class="text-end fw-bold" t-esc="fmtCur(it.total_amount)"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </t>
+
+                    <!-- ========================================================= -->
+                    <!-- VIEW: CATEGORY-WISE SALES                                 -->
+                    <!-- ========================================================= -->
+                    <t t-if="state.selectedReport === 'category_wise'">
+                        <div class="border bg-view">
+                            <div class="px-3 py-2 border-bottom fw-bold">Category-Wise Sales Summary</div>
+                            <div class="o_list_view o_sd_table_scroll">
+                                <table class="o_list_table table table-sm table-hover mb-0 o_sd_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Category</th>
+                                            <th class="text-end">Products</th>
+                                            <th class="text-end">Net Qty</th>
+                                            <th class="text-end">Gross</th>
+                                            <th class="text-end">Discounts</th>
+                                            <th class="text-end">Net Subtotal</th>
+                                            <th class="text-end">Tax</th>
+                                            <th class="text-end">Total (Incl. Tax)</th>
+                                            <th class="text-end">Share %</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="state.categorySales" t-as="cat" t-key="cat.category_name">
+                                            <tr>
+                                                <td class="fw-semibold" t-esc="cat.category_name"/>
+                                                <td class="text-end" t-esc="fmtInt(cat.products_count)"/>
+                                                <td class="text-end" t-esc="fmtInt(cat.net_qty)"/>
+                                                <td class="text-end" t-esc="fmtCur(cat.gross_amount)"/>
+                                                <td class="text-end text-warning" t-esc="fmtCur(cat.discount_amount)"/>
+                                                <td class="text-end" t-esc="fmtCur(cat.net_subtotal)"/>
+                                                <td class="text-end" t-esc="fmtCur(cat.tax_amount)"/>
+                                                <td class="text-end fw-bold" t-esc="fmtCur(cat.total_amount)"/>
+                                                <td class="text-end" t-esc="cat.share_pct + '%'"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </t>
+                </t>
+            </div>
+
+            <!-- Individual Order Details Modal -->
+            <div t-if="state.orderDetail or state.orderDetailLoading"
+                 class="modal d-block o_sd_modal_overlay"
+                 tabindex="-1"
+                 t-on-click.self="closeOrderDetails">
+                <div class="modal-dialog modal-xl modal-dialog-scrollable">
+                    <div class="modal-content">
+                        <div class="modal-header py-2">
+                            <h5 class="modal-title fw-bold">
+                                Order Details
+                                <t t-if="state.orderDetail">
+                                    — <t t-esc="state.orderDetail.order_info.order_number"/>
+                                    (<t t-esc="state.orderDetail.order_info.bill_number"/>)
+                                </t>
+                            </h5>
+                            <button type="button" class="btn-close" aria-label="Close" t-on-click="closeOrderDetails"/>
+                        </div>
+
+                        <div class="modal-body bg-100">
+                            <div t-if="state.orderDetailLoading" class="text-center py-5 text-muted">
+                                <i class="fa fa-spinner fa-spin fa-2x mb-2"/>
+                                <div>Loading order details...</div>
+                            </div>
+
+                            <t t-if="state.orderDetail and !state.orderDetailLoading">
+                                <t t-set="oi" t-value="state.orderDetail.order_info"/>
+                                <t t-set="pd" t-value="state.orderDetail.payment_details"/>
+                                <t t-set="ri" t-value="state.orderDetail.restaurant_info"/>
+
+                                <div class="row g-3">
+                                    <div class="col-12 col-md-7">
+                                        <div class="border bg-view p-3 h-100">
+                                            <div class="o_horizontal_separator mt-0">Order Information</div>
+                                            <div class="row g-2 small">
+                                                <div class="col-6"><strong>Order Number:</strong> <t t-esc="oi.order_number"/></div>
+                                                <div class="col-6"><strong>Receipt / Bill:</strong> <t t-esc="oi.receipt_number"/> (<t t-esc="oi.bill_number"/>)</div>
+                                                <div class="col-6"><strong>Date &amp; Time:</strong> <t t-esc="oi.date_order_display"/></div>
+                                                <div class="col-6"><strong>POS Outlet:</strong> <t t-esc="oi.config_name"/></div>
+                                                <div class="col-6"><strong>Cashier / Employee:</strong> <t t-esc="oi.employee_name"/></div>
+                                                <div class="col-6"><strong>POS Session:</strong> <t t-esc="oi.session_name"/></div>
+                                                <div class="col-6">
+                                                    <strong>Customer:</strong> <t t-esc="oi.customer_name"/>
+                                                    <span t-if="oi.customer_phone" class="text-muted"> (<t t-esc="oi.customer_phone"/>)</span>
+                                                </div>
+                                                <div class="col-6"><strong>Table / Area:</strong> <t t-esc="oi.table_label"/> (<t t-esc="oi.floor_name"/>)</div>
+                                                <div class="col-6"><strong>Order Type:</strong> <t t-esc="oi.order_type_label"/></div>
+                                                <div class="col-6"><strong>Covers (Guests):</strong> <t t-esc="oi.guests"/></div>
+                                                <div class="col-6">
+                                                    <strong>Status:</strong>
+                                                    <span t-attf-class="badge text-bg-#{oi.status_badge} ms-1" t-esc="oi.status_label"/>
+                                                </div>
+                                                <div t-if="oi.general_customer_note" class="col-12 text-muted">
+                                                    <strong>Customer Note:</strong> <t t-esc="oi.general_customer_note"/>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-12 col-md-5">
+                                        <div class="border bg-view p-3 h-100">
+                                            <div class="o_horizontal_separator mt-0">Restaurant &amp; Kitchen Information</div>
+                                            <div class="small">
+                                                <div class="mb-2">
+                                                    <strong>KOT Number(s):</strong>
+                                                    <span class="badge text-bg-secondary ms-1" t-esc="ri.kot_numbers"/>
+                                                </div>
+                                                <div class="mb-2">
+                                                    <strong>Kitchen / Prep Status:</strong>
+                                                    <span class="badge text-bg-info ms-1" t-esc="ri.kitchen_state"/>
+                                                </div>
+                                                <div t-if="ri.kot_rounds.length" class="mb-2">
+                                                    <strong>Kitchen Rounds:</strong>
+                                                    <ul class="list-unstyled mb-0 mt-1 ps-2">
+                                                        <t t-foreach="ri.kot_rounds" t-as="kr" t-key="kr.kot_number">
+                                                            <li>
+                                                                <span class="fw-semibold" t-esc="kr.kot_number"/> (<t t-esc="kr.type"/>)
+                                                                <span t-if="kr.time" class="text-muted"> at <t t-esc="kr.time"/></span> —
+                                                                <span t-att-class="kr.is_ready ? 'text-success fw-semibold' : 'text-warning fw-semibold'"
+                                                                      t-esc="kr.is_ready ? 'Ready' : 'In Kitchen'"/>
+                                                            </li>
+                                                        </t>
+                                                    </ul>
+                                                </div>
+                                                <div>
+                                                    <strong>Table Transfer / Order Merge:</strong>
+                                                    <t t-if="ri.has_transfer_or_merge">
+                                                        <ul class="mb-0 mt-1 ps-3 text-muted">
+                                                            <t t-foreach="ri.transfer_merge_details" t-as="tm" t-key="tm_index">
+                                                                <li t-esc="tm"/>
+                                                            </t>
+                                                        </ul>
+                                                    </t>
+                                                    <span t-else="" class="text-muted ms-1">None recorded</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="border bg-view p-3 mt-3">
+                                    <div class="o_horizontal_separator mt-0">Product Details</div>
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-bordered mb-0 small">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th>Product Name</th>
+                                                    <th>Category</th>
+                                                    <th class="text-end">Qty</th>
+                                                    <th class="text-end">Unit Price</th>
+                                                    <th class="text-end">Discount</th>
+                                                    <th class="text-end">Tax</th>
+                                                    <th class="text-end">Subtotal</th>
+                                                    <th class="text-end">Total</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <t t-foreach="state.orderDetail.product_lines" t-as="ln" t-key="ln.id">
+                                                    <tr t-att-class="ln.is_discount_line ? 'table-warning' : ''">
+                                                        <td>
+                                                            <span class="fw-semibold" t-esc="ln.product_name"/>
+                                                            <div t-if="ln.customer_note" class="text-danger fst-italic">Note: <t t-esc="ln.customer_note"/></div>
+                                                        </td>
+                                                        <td t-esc="ln.category_name"/>
+                                                        <td class="text-end" t-esc="fmtInt(ln.qty)"/>
+                                                        <td class="text-end" t-esc="fmtCur(ln.unit_price)"/>
+                                                        <td class="text-end">
+                                                            <t t-if="ln.discount_pct &gt; 0">(<t t-esc="ln.discount_pct"/>%) </t>
+                                                            <t t-esc="fmtCur(ln.discount_amount)"/>
+                                                        </td>
+                                                        <td class="text-end" t-esc="fmtCur(ln.tax_amount)"/>
+                                                        <td class="text-end" t-esc="fmtCur(ln.subtotal)"/>
+                                                        <td class="text-end fw-semibold" t-esc="fmtCur(ln.total)"/>
+                                                    </tr>
+                                                </t>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+
+                                <div class="border bg-view p-3 mt-3">
+                                    <div class="o_horizontal_separator mt-0">Payment Details</div>
+                                    <div class="row g-2 small mb-2">
+                                        <div class="col-6 col-md-3"><strong>Total Order Amount:</strong> <span class="fw-bold" t-esc="fmtCur(pd.total_order_amount)"/></div>
+                                        <div class="col-6 col-md-3"><strong>Amount Paid:</strong> <span class="fw-bold text-success" t-esc="fmtCur(pd.amount_paid)"/></div>
+                                        <div class="col-6 col-md-3" t-if="pd.refund_amount &gt; 0"><strong>Refund Amount:</strong> <span class="fw-bold text-danger" t-esc="fmtCur(pd.refund_amount)"/></div>
+                                        <div class="col-6 col-md-3" t-if="pd.outstanding_amount &gt; 0"><strong>Outstanding Amount:</strong> <span class="fw-bold text-warning" t-esc="fmtCur(pd.outstanding_amount)"/></div>
+                                    </div>
+
+                                    <div t-if="pd.refunded_from" class="alert alert-warning py-1 px-2 small mb-2">
+                                        Refunded from original order: <strong t-esc="pd.refunded_from.order_number"/> (<t t-esc="pd.refunded_from.receipt_number"/>)
+                                    </div>
+                                    <div t-if="pd.linked_refunds.length" class="alert alert-info py-1 px-2 small mb-2">
+                                        Linked Refunds:
+                                        <t t-foreach="pd.linked_refunds" t-as="lr" t-key="lr.id">
+                                            <span class="me-2"><strong t-esc="lr.order_number"/> (<t t-esc="fmtCur(lr.amount)"/> on <t t-esc="lr.date"/>)</span>
+                                        </t>
+                                    </div>
+
+                                    <table class="table table-sm table-bordered mb-0 small" t-if="pd.payments.length">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>Payment Method</th>
+                                                <th>Date &amp; Time</th>
+                                                <th>Reference / Card / NC Reason</th>
+                                                <th class="text-end">Amount</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <t t-foreach="pd.payments" t-as="pay" t-key="pay.id">
+                                                <tr>
+                                                    <td>
+                                                        <span class="fw-semibold" t-esc="pay.method_name"/>
+                                                        <span t-if="pay.is_change" class="badge text-bg-secondary ms-1">Change Returned</span>
+                                                    </td>
+                                                    <td t-esc="pay.payment_date"/>
+                                                    <td t-esc="pay.reference"/>
+                                                    <td class="text-end fw-semibold" t-esc="fmtCur(pay.amount)"/>
+                                                </tr>
+                                            </t>
+                                        </tbody>
+                                    </table>
+                                    <div t-else="" class="text-muted small">No payments recorded yet.</div>
+                                </div>
+                            </t>
+                        </div>
+
+                        <div class="modal-footer py-2">
+                            <button type="button" class="btn btn-sm btn-secondary" t-on-click="closeOrderDetails">Close</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </t>
+
+    <!-- Reusable Money Flow & Cash Management Sub-Template -->
+    <t t-name="pos_employee_sale_details.MoneyFlowBlock">
+        <div t-if="state.hasFinancialAccess and state.moneyFlow" class="border bg-view p-3 mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 pb-2 border-bottom gap-2">
+                <div>
+                    <span class="o_horizontal_separator mb-0">Money Flow &amp; Financial Analysis</span>
+                    <div class="text-muted small">
+                        Sales generated vs payments collected, refunds, and POS session cash drawer
+                    </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-secondary"
+                        t-on-click="() => this.state.showSessionCashTable = !this.state.showSessionCashTable">
+                    <t t-if="state.showSessionCashTable">Hide Session Cash Breakdown</t>
+                    <t t-else="">Session Cash Breakdown</t>
+                </button>
+            </div>
+
+            <div class="row g-3">
+                <div class="col-12 col-lg-4">
+                    <div class="border p-2 px-3 h-100">
+                        <div class="fw-bold text-uppercase small text-muted border-bottom pb-1 mb-2">Sales Breakdown</div>
+                        <table class="table table-sm table-borderless mb-0 small">
+                            <tbody>
+                                <tr><td>Gross Sales</td><td class="text-end fw-semibold" t-esc="fmtCur(state.moneyFlow.sales_breakdown.gross_sales)"/></tr>
+                                <tr><td class="text-warning">(-) Total Discounts</td><td class="text-end text-warning fw-semibold" t-esc="fmtCur(-state.moneyFlow.sales_breakdown.total_discounts)"/></tr>
+                                <tr><td>Net Sales (Excl. Tax)</td><td class="text-end fw-semibold" t-esc="fmtCur(state.moneyFlow.sales_breakdown.net_sales)"/></tr>
+                                <tr><td>(+) Net Taxes</td><td class="text-end fw-semibold" t-esc="fmtCur(state.moneyFlow.sales_breakdown.taxes)"/></tr>
+                                <tr><td class="text-danger">(-) Refunds (Incl. Tax)</td><td class="text-end text-danger fw-semibold" t-esc="fmtCur(-state.moneyFlow.sales_breakdown.refunds)"/></tr>
+                                <tr class="border-top fw-bold">
+                                    <td>Final Net Revenue</td>
+                                    <td class="text-end text-success" t-esc="fmtCur(state.moneyFlow.sales_breakdown.final_net_revenue)"/>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div class="text-muted small border-top pt-1 mt-1">
+                            Cancelled orders excluded: <strong t-esc="fmtCur(state.moneyFlow.sales_breakdown.cancelled_value)"/>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-12 col-lg-4">
+                    <div class="border p-2 px-3 h-100">
+                        <div class="fw-bold text-uppercase small text-muted border-bottom pb-1 mb-2">Payment Breakdown</div>
+                        <table class="table table-sm table-borderless mb-0 small">
+                            <tbody>
+                                <tr><td>Cash Payments</td><td class="text-end fw-semibold" t-esc="fmtCur(state.moneyFlow.payment_breakdown.cash)"/></tr>
+                                <tr><td>Card Payments</td><td class="text-end fw-semibold" t-esc="fmtCur(state.moneyFlow.payment_breakdown.card)"/></tr>
+                                <tr><td>UPI Payments</td><td class="text-end fw-semibold" t-esc="fmtCur(state.moneyFlow.payment_breakdown.upi)"/></tr>
+                                <tr><td>Online Payments</td><td class="text-end fw-semibold" t-esc="fmtCur(state.moneyFlow.payment_breakdown.online)"/></tr>
+                                <tr><td>Other Payment Methods</td><td class="text-end fw-semibold" t-esc="fmtCur(state.moneyFlow.payment_breakdown.other)"/></tr>
+                                <tr class="border-top fw-bold">
+                                    <td>Total Amount Collected</td>
+                                    <td class="text-end text-primary" t-esc="fmtCur(state.moneyFlow.payment_breakdown.total_collected)"/>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div class="text-muted small border-top pt-1 mt-1">
+                            Pending payments: <strong class="text-danger" t-esc="fmtCur(state.moneyFlow.payment_breakdown.pending_payments)"/>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-12 col-lg-4">
+                    <div class="border p-2 px-3 h-100">
+                        <div class="fw-bold text-uppercase small text-muted border-bottom pb-1 mb-2">Cash Management</div>
+                        <table class="table table-sm table-borderless mb-0 small">
+                            <tbody>
+                                <tr><td>Opening Cash Balance</td><td class="text-end fw-semibold" t-esc="fmtCur(state.moneyFlow.cash_management.opening_balance)"/></tr>
+                                <tr><td class="text-success">(+) Cash Sales</td><td class="text-end text-success fw-semibold" t-esc="fmtCur(state.moneyFlow.cash_management.cash_sales)"/></tr>
+                                <tr><td class="text-success">(+) Cash In</td><td class="text-end text-success fw-semibold" t-esc="fmtCur(state.moneyFlow.cash_management.cash_in)"/></tr>
+                                <tr><td class="text-danger">(-) Cash Out</td><td class="text-end text-danger fw-semibold" t-esc="fmtCur(-state.moneyFlow.cash_management.cash_out)"/></tr>
+                                <tr><td class="text-danger">(-) Cash Refunds</td><td class="text-end text-danger fw-semibold" t-esc="fmtCur(-state.moneyFlow.cash_management.cash_refunds)"/></tr>
+                                <tr class="border-top fw-bold">
+                                    <td>Expected Closing Cash</td>
+                                    <td class="text-end" t-esc="fmtCur(state.moneyFlow.cash_management.expected_closing)"/>
+                                </tr>
+                                <tr>
+                                    <td>Actual Closing Cash</td>
+                                    <td class="text-end fw-semibold">
+                                        <t t-if="state.moneyFlow.cash_management.actual_closing !== null" t-esc="fmtCur(state.moneyFlow.cash_management.actual_closing)"/>
+                                        <span t-else="" class="badge text-bg-info">Session Open</span>
+                                    </td>
+                                </tr>
+                                <tr t-if="state.moneyFlow.cash_management.cash_difference !== null">
+                                    <td>Cash Difference (Over/Short)</td>
+                                    <td class="text-end fw-bold"
+                                        t-att-class="state.moneyFlow.cash_management.cash_difference &lt; 0 ? 'text-danger' : (state.moneyFlow.cash_management.cash_difference &gt; 0 ? 'text-success' : '')"
+                                        t-esc="fmtCur(state.moneyFlow.cash_management.cash_difference)"/>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div t-if="state.showSessionCashTable and state.moneyFlow.cash_management.sessions.length" class="o_sd_table_scroll mt-3 border-top pt-2">
+                <table class="o_list_table table table-sm table-hover table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>Session</th>
+                            <th>POS Outlet</th>
+                            <th>Opened By</th>
+                            <th>Status</th>
+                            <th class="text-end">Opening</th>
+                            <th class="text-end">Cash Sales</th>
+                            <th class="text-end">Cash In</th>
+                            <th class="text-end">Cash Out</th>
+                            <th class="text-end">Cash Refunds</th>
+                            <th class="text-end">Expected</th>
+                            <th class="text-end">Actual</th>
+                            <th class="text-end">Over/Short</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <t t-foreach="state.moneyFlow.cash_management.sessions" t-as="cs" t-key="cs.session_id">
+                            <tr>
+                                <td class="fw-semibold" t-esc="cs.session_name"/>
+                                <td t-esc="cs.config_name"/>
+                                <td t-esc="cs.opened_by"/>
+                                <td>
+                                    <span t-if="cs.drawer_restricted" class="badge text-bg-secondary">Shared (Own Cash Only)</span>
+                                    <span t-else="" class="badge text-bg-light border" t-esc="cs.state"/>
+                                </td>
+                                <td class="text-end" t-esc="cs.opening_balance !== null ? fmtCur(cs.opening_balance) : 'Restricted'"/>
+                                <td class="text-end" t-esc="fmtCur(cs.cash_sales)"/>
+                                <td class="text-end" t-esc="cs.cash_in !== null ? fmtCur(cs.cash_in) : '-'"/>
+                                <td class="text-end" t-esc="cs.cash_out !== null ? fmtCur(cs.cash_out) : '-'"/>
+                                <td class="text-end text-danger" t-esc="fmtCur(cs.cash_refunds)"/>
+                                <td class="text-end fw-semibold" t-esc="cs.expected_closing !== null ? fmtCur(cs.expected_closing) : '-'"/>
+                                <td class="text-end" t-esc="cs.actual_closing !== null ? fmtCur(cs.actual_closing) : 'Open'"/>
+                                <td class="text-end fw-semibold"
+                                    t-att-class="(cs.cash_difference || 0) &lt; 0 ? 'text-danger' : ((cs.cash_difference || 0) &gt; 0 ? 'text-success' : '')"
+                                    t-esc="cs.cash_difference !== null ? fmtCur(cs.cash_difference) : '-'"/>
+                            </tr>
+                        </t>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div t-if="!state.hasFinancialAccess" class="alert alert-warning py-2 mb-3">
+            <i class="fa fa-lock me-2"/>
+            <strong>Financial &amp; Cash Management Restricted:</strong>
+            Sensitive cash drawer balances and money flow details are restricted for your user permissions.
+        </div>
+    </t>
+</templates>

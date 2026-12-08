@@ -1,0 +1,75 @@
+.o_sale_details_action {
+    .o_sd_search_group {
+        width: 250px;
+        flex-wrap: nowrap;
+        .form-control {
+            min-width: 0;
+        }
+    }
+
+    .o_sd_kpi_grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    @media (max-width: 1199px) {
+        .o_sd_kpi_grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 767px) {
+        .o_sd_kpi_grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 480px) {
+        .o_sd_kpi_grid {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .o_sd_filter_grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+        gap: 8px 12px;
+    }
+
+    .o_sd_chart_box {
+        position: relative;
+        height: 235px;
+        width: 100%;
+    }
+
+    .o_sd_table_scroll {
+        overflow-x: auto;
+        width: 100%;
+    }
+
+    .o_sd_table {
+        width: 100%;
+        th {
+            white-space: nowrap;
+        }
+        th.o_sd_sortable {
+            cursor: pointer;
+            user-select: none;
+        }
+        td {
+            vertical-align: middle;
+        }
+        tbody tr.o_sd_row {
+            cursor: pointer;
+        }
+    }
+
+    .o_sd_modal_overlay {
+        position: fixed;
+        inset: 0;
+        background-color: rgba(0, 0, 0, 0.45);
+        z-index: 1050;
+        overflow-y: auto;
+    }
+}
