@@ -9,6 +9,10 @@
               name="Sale Details"
               action="action_pos_employee_sale_details_dashboard"
               web_icon="pos_employee_sale_details,static/description/icon.png"
-              sequence="15"
-              groups="base.group_user"/>
+              sequence="15"/>
+
+    <!-- Explicitly replace group_ids (avoid OR-ing with base.group_user from earlier versions) -->
+    <record id="menu_pos_sale_details_root" model="ir.ui.menu">
+        <field name="group_ids" eval="[(6, 0, [ref('pos_employee_sale_details.group_pos_sale_details_access')])]"/>
+    </record>
 </odoo>

@@ -8,9 +8,7 @@
             <xpath expr="//page[@name='access_rights']" position="inside">
                 <separator string="Sale Details Permissions"/>
                 <group name="sale_details_access_group">
-                    <field name="has_sale_details_financial_access" widget="boolean_toggle"/>
-                    <field name="has_sale_details_manager_access" widget="boolean_toggle"/>
-                    <field name="restrict_sale_details_own_only" widget="boolean_toggle"/>
+                    <field name="has_sale_details_access" widget="boolean_toggle"/>
                 </group>
             </xpath>
         </field>
