@@ -67,7 +67,12 @@ patch(PosOrderline.prototype, {
     },
 
     delete() {
-        if (this.is_sent_to_kitchen && this.order_id && !this.order_id.finalized) {
+        if (
+            this.is_sent_to_kitchen &&
+            this.order_id &&
+            !this.order_id.finalized &&
+            !this.order_id.uiState?.isSplitInProgress
+        ) {
             return false;
         }
         return super.delete(...arguments);
