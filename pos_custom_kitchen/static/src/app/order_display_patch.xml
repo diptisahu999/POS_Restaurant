@@ -98,6 +98,8 @@
         <xpath expr="//button[hasclass('more-btn')]" position="before">
             <button t-if="!props.showRemainingButtons and pos.cashier._role !== 'minimal'"
                 class="js_discount btn btn-secondary btn-lg fw-bolder text-info"
+                t-att-class="{ 'disabled opacity-50': !this.pos.hasDiscountAccess() }"
+                t-att-disabled="!this.pos.hasDiscountAccess()"
                 t-on-click="() => this.clickDiscount()">
                 <i class="fa fa-tag me-1"/>Discount
             </button>

@@ -1,12 +1,42 @@
 /** @odoo-module */
 
 import { patch } from "@web/core/utils/patch";
+import { PosStore } from "@point_of_sale/app/services/pos_store";
 import { ControlButtons } from "@point_of_sale/app/screens/product_screen/control_buttons/control_buttons";
 import { GlobalDiscountPopup } from "@pos_custom_kitchen/app/global_discount_popup";
 import { makeAwaitable } from "@point_of_sale/app/utils/make_awaitable_dialog";
+import { user } from "@web/core/user";
+
+patch(PosStore.prototype, {
+    async checkAccessRight() {
+        await super.checkAccessRight(...arguments);
+        try {
+            this._liveDiscountAccess = await user.hasGroup(
+                "pos_custom_kitchen.group_allow_pos_discount"
+            );
+        } catch {
+            // Offline or RPC unavailable: fall back to loaded user data
+        }
+    },
+
+    hasDiscountAccess() {
+        if (this._liveDiscountAccess !== undefined) {
+            return Boolean(this._liveDiscountAccess);
+        }
+        return Boolean(
+            this.user?._has_pos_discount_access ??
+                this.user?.raw?._has_pos_discount_access ??
+                this.user?.raw?.has_pos_discount_access ??
+                this.user?.has_pos_discount_access
+        );
+    },
+});
 
 patch(ControlButtons.prototype, {
     async clickDiscount() {
+        if (!this.pos.hasDiscountAccess()) {
+            return;
+        }
         const order = this.pos.getOrder();
         if (!order) {
             return;

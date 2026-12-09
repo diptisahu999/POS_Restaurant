@@ -2,6 +2,12 @@
     display: none !important;
 }
 
+.js_discount:disabled,
+.js_discount.disabled {
+    opacity: 0.5 !important;
+    cursor: not-allowed !important;
+}
+
 /* ========================================================
    RESPONSIVE POS LAYOUT: LEFT PANE, ORDERLINES, & NUMPAD
    ======================================================== */
