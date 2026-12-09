@@ -64,6 +64,15 @@ class PosOrder(models.Model):
         order_dict = dict(order)
         bill_printed = order_dict.pop('bill_printed', None)
         is_sent_to_kitchen = order_dict.pop('is_sent_to_kitchen', None)
+        is_split_update = bool(
+            existing_order
+            and 'split_count' in existing_order._fields
+            and isinstance(order_dict.get('split_count'), int)
+            and order_dict.get('split_count', 0) > (existing_order.split_count or 0)
+        )
+        if is_split_update:
+            self = self.with_context(allow_sent_line_unlink=True)
+            existing_order = existing_order.with_context(allow_sent_line_unlink=True)
         order_id = super()._process_order(order_dict, existing_order)
         pos_order = self.browse(order_id)
         if pos_order.exists():
@@ -610,9 +619,10 @@ class PosOrderLine(models.Model):
         return res + ['is_sent_to_kitchen', 'is_reorder', 'reorder_qty', 'reorder_note']
 
     def unlink(self):
-        for line in self:
-            if line.is_sent_to_kitchen and line.order_id and line.order_id.state not in ('cancel',):
-                from odoo.exceptions import UserError
-                from odoo import _
-                raise UserError(_("Order line '%s' has already been sent to the kitchen and cannot be deleted.") % (line.full_product_name or (line.product_id and line.product_id.display_name) or 'Item'))
+        if not self.env.context.get('allow_sent_line_unlink'):
+            for line in self:
+                if line.is_sent_to_kitchen and line.order_id and line.order_id.state not in ('cancel',):
+                    from odoo.exceptions import UserError
+                    from odoo import _
+                    raise UserError(_("Order line '%s' has already been sent to the kitchen and cannot be deleted.") % (line.full_product_name or (line.product_id and line.product_id.display_name) or 'Item'))
         return super().unlink()
