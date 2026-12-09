@@ -22,4 +22,26 @@
             </xpath>
         </field>
     </record>
+
+    <record id="view_users_list_pos_order_create_access" model="ir.ui.view">
+        <field name="name">res.users.list.pos.order.create.access</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='login']" position="after">
+                <field name="pos_designation_id" string="Designation" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_users_search_pos_order_create_access" model="ir.ui.view">
+        <field name="name">res.users.search.pos.order.create.access</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="pos_designation_id" string="Designation"/>
+            </xpath>
+        </field>
+    </record>
 </odoo>
