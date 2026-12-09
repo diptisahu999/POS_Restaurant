@@ -19,6 +19,17 @@
             </div>
         </xpath>
 
+        <!-- Active orders count badge at the top-right corner of the Orders button -->
+        <xpath expr="//button[hasclass('orders-button')]" position="attributes">
+            <attribute name="class" add="position-relative" separator=" "/>
+        </xpath>
+        <xpath expr="//button[hasclass('orders-button')]" position="inside">
+            <span class="pos-orders-count-badge"
+                  t-att-class="activeOrderCount > 0 ? 'is-active' : 'is-empty'"
+                  t-esc="activeOrderCount"
+                  title="Active Orders"/>
+        </xpath>
+
         <!-- Create Product button -->
         <xpath expr="//Dropdown" position="before">
             <button class="btn btn-light btn-lg lh-lg d-flex align-items-center gap-1 text-nowrap create-product-navbar-btn"
