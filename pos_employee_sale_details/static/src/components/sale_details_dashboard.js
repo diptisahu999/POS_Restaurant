@@ -5,6 +5,8 @@ import { registry } from "@web/core/registry";
 import { rpc } from "@web/core/network/rpc";
 import { loadBundle } from "@web/core/assets";
 import { useService } from "@web/core/utils/hooks";
+import { user } from "@web/core/user";
+import { browser } from "@web/core/browser/browser";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
 
 const DEFAULT_FILTERS = () => ({
@@ -36,6 +38,7 @@ export class SaleDetailsDashboard extends Component {
 
     setup() {
         this.notification = useService("notification");
+        this.menuService = useService("menu");
         this.dateChartCanvas = useRef("dateChartCanvas");
         this.breakdownChartCanvas = useRef("breakdownChartCanvas");
         this.dateChart = null;
@@ -90,6 +93,7 @@ export class SaleDetailsDashboard extends Component {
         ];
 
         this.state = useState({
+            hasAccess: false,
             loading: true,
             showFilters: false,
             showSessionCashTable: false,
@@ -138,12 +142,28 @@ export class SaleDetailsDashboard extends Component {
         });
 
         onWillStart(async () => {
-            await loadBundle("web.chartjs_lib");
-            const opts = await rpc("/sale_details/filter_options", {});
-            this.state.options = opts;
+            try {
+                const allowed = await user.hasGroup(
+                    "pos_employee_sale_details.group_pos_sale_details_access"
+                );
+                if (!allowed) {
+                    this.state.hasAccess = false;
+                    return;
+                }
+                await loadBundle("web.chartjs_lib");
+                const opts = await rpc("/sale_details/filter_options", {});
+                this.state.options = opts;
+                this.state.hasAccess = true;
+            } catch {
+                this.state.hasAccess = false;
+            }
         });
 
         onMounted(async () => {
+            if (!this.state.hasAccess) {
+                this._redirectToAllowedApp();
+                return;
+            }
             await this.loadDashboard();
         });
 
@@ -153,6 +173,24 @@ export class SaleDetailsDashboard extends Component {
             }
             this._destroyCharts();
         });
+    }
+
+    _redirectToAllowedApp() {
+        browser.sessionStorage.removeItem("menu_id");
+        const apps =
+            typeof this.menuService.getApps === "function"
+                ? this.menuService.getApps()
+                : (this.menuService.getMenu("root")?.children || []);
+        const targetApp =
+            apps.find(
+                (m) =>
+                    m?.xmlid === "point_of_sale.menu_point_root" ||
+                    m?.actionPath === "point-of-sale"
+            ) || apps[0];
+        if (targetApp) {
+            return this.menuService.selectMenu(targetApp);
+        }
+        this.env.bus.trigger("WEBCLIENT:LOAD_DEFAULT_APP");
     }
 
     get availableReports() {

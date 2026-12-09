@@ -2,6 +2,7 @@
 <templates xml:space="preserve">
     <t t-name="pos_employee_sale_details.SaleDetailsDashboard">
         <div class="o_action o_view_controller o_sale_details_action h-100 d-flex flex-column">
+            <t t-if="state.hasAccess">
             <!-- Native Odoo Control Panel (Clean 2-Row Header, No Redundant Tabs) -->
             <div class="o_control_panel d-flex flex-column gap-2 px-3 py-2 border-bottom bg-view">
                 <!-- Row 1: Title + Outlet Selector | Search + Filter Controls -->
@@ -1386,6 +1387,7 @@
                     </div>
                 </div>
             </div>
+            </t>
         </div>
     </t>
 
