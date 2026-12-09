@@ -88,6 +88,31 @@ class PosSaleDetailsService(models.AbstractModel):
             raise AccessError(_("You do not have permission to access Sale Details."))
 
     @api.model
+    def _with_sale_details_sudo(self):
+        """Enforce Sale Details access on the real user, then elevate for cross-model read-only reporting.
+
+        Allows non-POS users (e.g. accountants with only Sale Details access) to query POS
+        sales/payment/session summaries while preserving allowed companies, timezone, and user name.
+        """
+        self._check_sale_details_access()
+        real_user = self.env.user
+        tz_name = (
+            self.env.context.get('tz')
+            or real_user.tz
+            or self.env.company.partner_id.tz
+            or 'Asia/Kolkata'
+        )
+        return self.with_context(
+            allowed_company_ids=self.env.companies.ids,
+            tz=tz_name,
+            sd_real_user_name=real_user.name,
+        ).sudo()
+
+    @api.model
+    def _get_effective_user_name(self):
+        return self.env.context.get('sd_real_user_name') or self.env.user.name
+
+    @api.model
     def _is_restricted_to_own_orders(self):
         return False
 
@@ -724,6 +749,8 @@ class PosSaleDetailsService(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def get_filter_options(self):
+        if not self.env.is_superuser():
+            return self._with_sale_details_sudo().get_filter_options()
         self._check_sale_details_access()
         can_all = self._can_view_all_employees()
         can_fin = self._can_view_financial_details()
@@ -782,7 +809,7 @@ class PosSaleDetailsService(models.AbstractModel):
             'can_view_all_employees': can_all,
             'can_view_financial_details': can_fin,
             'is_restricted_own_only': self._is_restricted_to_own_orders(),
-            'current_user_name': self.env.user.name,
+            'current_user_name': self._get_effective_user_name(),
             'today_date': today_str,
             'currency': {
                 'symbol': currency.symbol or '₹',
@@ -808,6 +835,10 @@ class PosSaleDetailsService(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def get_dashboard_data(self, filters=None, page=1, page_size=25, sort_by='date_order_iso', sort_dir='desc'):
+        if not self.env.is_superuser():
+            return self._with_sale_details_sudo().get_dashboard_data(
+                filters=filters, page=page, page_size=page_size, sort_by=sort_by, sort_dir=sort_dir
+            )
         self._check_sale_details_access()
         filters = filters or {}
         can_fin = self._can_view_financial_details()
@@ -1154,6 +1185,8 @@ class PosSaleDetailsService(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def get_cover_analysis(self, for_date=None, config_id=None):
+        if not self.env.is_superuser():
+            return self._with_sale_details_sudo().get_cover_analysis(for_date=for_date, config_id=config_id)
         self._check_sale_details_access()
         user_tz = self._get_user_tz()
         if for_date:
@@ -1616,6 +1649,8 @@ class PosSaleDetailsService(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def get_order_details(self, order_id):
+        if not self.env.is_superuser():
+            return self._with_sale_details_sudo().get_order_details(order_id)
         self._check_sale_details_access()
         order_id = int(order_id)
         domain = self._build_base_employee_domain({}) & Domain([
@@ -1752,6 +1787,8 @@ class PosSaleDetailsService(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def get_report_payload(self, report_type, filters=None):
+        if not self.env.is_superuser():
+            return self._with_sale_details_sudo().get_report_payload(report_type, filters=filters)
         self._check_sale_details_access()
         filters = filters or {}
         can_fin = self._can_view_financial_details()
@@ -1778,7 +1815,7 @@ class PosSaleDetailsService(models.AbstractModel):
         meta = {
             'company_name': self.env.company.name,
             'currency_symbol': self.env.company.currency_id.symbol or '₹',
-            'generated_by': self.env.user.name,
+            'generated_by': self._get_effective_user_name(),
             'generated_on': self._to_local_dt_str(fields.Datetime.now()),
             'period': period_str,
             'employee_scope': f"{outlet_scope} | {self._describe_employee_scope(filters, can_all)}",
@@ -1827,7 +1864,7 @@ class PosSaleDetailsService(models.AbstractModel):
     @api.model
     def _describe_employee_scope(self, filters, can_all):
         if not can_all:
-            return f"{self.env.user.name} (Own Sales Only)"
+            return f"{self._get_effective_user_name()} (Own Sales Only)"
         ef = (filters or {}).get('employee_filter')
         if not ef or ef == 'all':
             return 'All Cashiers'
