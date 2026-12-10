@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="group_allow_cancel_pos_order" model="res.groups">
+        <field name="name">Allow Cancel POS Orders / Items</field>
+        <field name="comment">Allows the user to cancel POS orders and items from the Point of Sale and backend.</field>
+    </record>
+</odoo>
