@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_users_form_cancel_order_access" model="ir.ui.view">
+        <field name="name">res.users.form.cancel.order.access</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='access_rights']" position="inside">
+                <separator string="POS Order / Item Cancel Permissions"/>
+                <group name="pos_cancel_order_access_group">
+                    <field name="has_cancel_pos_order_access"
+                           string="Allow Cancel Order / Items"
+                           widget="boolean_toggle"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

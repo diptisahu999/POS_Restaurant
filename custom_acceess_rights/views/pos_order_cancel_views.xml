@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="point_of_sale.pos_order_set_cancel" model="ir.actions.server">
+        <field name="code">
+if records:
+    action = records.with_context(from_backend_cancel_action=True).action_pos_order_cancel()
+        </field>
+    </record>
+</odoo>
