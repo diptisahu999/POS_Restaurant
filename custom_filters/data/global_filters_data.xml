@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <function model="ir.filters" name="_sync_global_default_filters"/>
+</odoo>
