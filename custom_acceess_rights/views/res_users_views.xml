@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_users_form_custom_access_rights" model="ir.ui.view">
+        <field name="name">res.users.form.custom.access.rights</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='access_rights']" position="inside">
+                <separator string="Hide POS &amp; Kitchen Modules"/>
+                <group name="custom_access_rights_group">
+                    <group>
+                        <field name="hide_kitchen" string="Hide Kitchen" widget="boolean_toggle"/>
+                        <field name="hide_kitchen_printer" string="Hide Kitchen Printer" widget="boolean_toggle"/>
+                    </group>
+                    <group>
+                        <field name="hide_pos" string="Hide POS" widget="boolean_toggle"/>
+                    </group>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>
