@@ -114,24 +114,43 @@ patch(OrderReceipt.prototype, {
             return `R-${this.order.room_number}`;
         }
         const table = this.order.table_id || this.order.self_ordering_table_id || this.order.table;
-        if (!table) {
-            const configName = (this.currentConfig.name || "").toUpperCase();
-            if (configName.includes("TAKE") || configName.includes("AWAY")) {
-                return "TAKEAWAY";
-            }
-            if (configName.includes("ROOM") || configName.includes("IRD") || configName.includes("DINING")) {
-                return "ROOM";
-            }
-            return "COUNTER";
-        }
-        const val = table.table_number !== undefined && table.table_number !== null && table.table_number !== ""
-            ? String(table.table_number).trim()
-            : String(table.name || "").trim();
+        if (table) {
+            const val = table.table_number !== undefined && table.table_number !== null && table.table_number !== ""
+                ? String(table.table_number).trim()
+                : String(table.name || "").trim();
 
-        if (/^\d+$/.test(val)) {
-            return `T-${val.padStart(2, "0")}`;
+            if (/^\d+$/.test(val)) {
+                return `T-${val.padStart(2, "0")}`;
+            }
+            if (val) {
+                return val;
+            }
         }
-        return val || "COUNTER";
+
+        const floatingName = String(this.order.floating_order_name || "").trim();
+        const splitBase = String(this.order.split_base_name || "").trim();
+        if (splitBase && /^\d+$/.test(splitBase)) {
+            const baseLabel = `T-${splitBase.padStart(2, "0")}`;
+            return floatingName && floatingName !== splitBase ? `${baseLabel} (${floatingName})` : baseLabel;
+        }
+        const splitMatch = floatingName.match(/^(\d+)([A-Z])$/);
+        if (splitMatch) {
+            return `T-${splitMatch[1].padStart(2, "0")} (${floatingName})`;
+        }
+        if (floatingName) {
+            return /^\d+$/.test(floatingName)
+                ? `T-${floatingName.padStart(2, "0")}`
+                : floatingName;
+        }
+
+        const configName = (this.currentConfig.name || "").toUpperCase();
+        if (configName.includes("TAKE") || configName.includes("AWAY")) {
+            return "TAKEAWAY";
+        }
+        if (configName.includes("ROOM") || configName.includes("IRD") || configName.includes("DINING")) {
+            return "ROOM";
+        }
+        return "COUNTER";
     },
 
     get stewardNameFormatted() {

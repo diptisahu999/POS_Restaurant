@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import re
 # pyrefly: ignore [missing-import]
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
@@ -180,6 +181,16 @@ class PosOrder(models.Model):
             if val.isdigit():
                 return f"T-{val.zfill(2)}"
             return val
+        floating_name = (getattr(self, 'floating_order_name', '') or '').strip()
+        split_base = (getattr(self, 'split_base_name', '') or '').strip()
+        if split_base and split_base.isdigit():
+            base_label = f"T-{split_base.zfill(2)}"
+            return f"{base_label} ({floating_name})" if floating_name and floating_name != split_base else base_label
+        split_match = re.match(r'^(\d+)([A-Z])$', floating_name) if floating_name else None
+        if split_match:
+            return f"T-{split_match.group(1).zfill(2)} ({floating_name})"
+        if floating_name:
+            return f"T-{floating_name.zfill(2)}" if floating_name.isdigit() else floating_name
         config_name = (self.config_id.name or '').upper() if self.config_id else ''
         if 'TAKE' in config_name or 'AWAY' in config_name:
             return "TAKEAWAY"

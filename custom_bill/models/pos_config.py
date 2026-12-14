@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import base64
 import logging
+import psycopg2
 # pyrefly: ignore [missing-import]
 from odoo import api, fields, models
 
@@ -46,9 +47,12 @@ def _setup_custom_bill_pos_configs(env):
             vals['iface_splitbill'] = True
         if vals:
             try:
-                config.write(vals)
-            except Exception:
-                pass
+                with env.cr.savepoint():
+                    config.write(vals)
+            except psycopg2.errors.SerializationFailure:
+                raise
+            except Exception as err:
+                _logger.warning("Could not write POS config %s: %s", config.name, err)
 
 
 def _setup_custom_bill_payment_methods(env):
@@ -120,14 +124,19 @@ def _setup_custom_bill_payment_methods(env):
 
         if commands:
             try:
-                config.with_context(bypass_payment_method_ids_forbidden_change=True).write({
-                    'payment_method_ids': commands
-                })
+                with env.cr.savepoint():
+                    config.with_context(bypass_payment_method_ids_forbidden_change=True).write({
+                        'payment_method_ids': commands
+                    })
+                    env.cr.execute(
+                        "UPDATE pos_config SET last_data_change = NOW(), write_date = NOW() WHERE id = %s;",
+                        (config.id,),
+                    )
                 _logger.info("Updated payment methods for POS shop %s: added %s", config.name, commands)
+            except psycopg2.errors.SerializationFailure:
+                raise
             except Exception as w_err:
                 _logger.warning("Could not write payment_method_ids on config %s: %s", config.name, w_err)
-
-        env.cr.execute("UPDATE pos_config SET last_data_change = NOW(), write_date = NOW() WHERE id = %s;", (config.id,))
 
 
 class PosPaymentMethod(models.Model):
@@ -169,8 +178,11 @@ class PosConfig(models.Model):
     @api.model
     def _load_pos_data_fields(self, config_id):
         try:
-            _setup_custom_bill_payment_methods(self.env)
-            _setup_custom_bill_pos_configs(self.env)
+            with self.env.cr.savepoint():
+                _setup_custom_bill_payment_methods(self.env)
+                _setup_custom_bill_pos_configs(self.env)
+        except psycopg2.errors.SerializationFailure:
+            raise
         except Exception as e:
             _logger.warning("Could not auto-setup payment methods or pos configs: %s", e)
         res = super()._load_pos_data_fields(config_id)
