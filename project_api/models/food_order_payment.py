@@ -3,6 +3,8 @@ from datetime import datetime, timedelta
 import json
 import logging
 import random
+import secrets
+import string
 import uuid
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
@@ -910,23 +912,19 @@ class FoodOrderPayment(models.Model):
 
     @api.model
     def _generate_unique_order_id(self, reserved=None):
-        """Generate a sequential unique external order_id (e.g. ORD-1001, ORD-1002)."""
+        """Generate a unique non-repeating 10-character random external order_id."""
         reserved = reserved if reserved is not None else set()
-        existing = self.sudo().search([('order_id', '=like', 'ORD-%')])
-        max_num = 1000
-        for rec in existing:
-            suffix = (rec.order_id or '')[4:].strip()
-            if suffix.isdigit():
-                val = int(suffix)
-                if val > max_num:
-                    max_num = val
-        next_num = max_num + 1
+        alphabet = string.ascii_lowercase + string.digits
+        PosOrder = self.env['pos.order'].sudo()
         while True:
-            candidate = f"ORD-{next_num}"
-            if candidate not in reserved and not self.sudo().search([('order_id', '=', candidate)], limit=1):
+            candidate = ''.join(secrets.choice(alphabet) for _ in range(10))
+            if (
+                candidate not in reserved
+                and not self.sudo().search([('order_id', '=', candidate)], limit=1)
+                and not PosOrder.search([('app_order_ref', '=', candidate)], limit=1)
+            ):
                 reserved.add(candidate)
                 return candidate
-            next_num += 1
 
     @api.model_create_multi
     def create(self, vals_list):
