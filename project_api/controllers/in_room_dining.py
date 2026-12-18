@@ -3,7 +3,7 @@ import logging
 from odoo import http
 from odoo.exceptions import ValidationError
 from odoo.http import request
-from .api_base import json_response, cors_preflight_response
+from .api_base import CORS_HEADERS, json_response, cors_preflight_response
 
 _logger = logging.getLogger(__name__)
 
@@ -174,6 +174,38 @@ class InRoomDiningApiController(http.Controller):
 
         return domain
 
+    def _is_local_host(self, host_or_url):
+        val = (host_or_url or '').strip().lower()
+        for prefix in ('http://', 'https://'):
+            if val.startswith(prefix):
+                val = val[len(prefix):]
+        hostname = val.split('/', 1)[0].split(':', 1)[0]
+        return not hostname or hostname in ('localhost', '127.0.0.1', '0.0.0.0')
+
+    def _get_public_base_url(self):
+        """Return live public base URL (setting -> proxy headers -> Host -> web.base.url)."""
+        IrConfig = request.env['ir.config_parameter'].sudo()
+        configured = (IrConfig.get_param('project_api.ird_public_base_url') or '').strip().rstrip('/')
+        if configured:
+            return configured
+
+        headers = request.httprequest.headers
+        fwd_host = (headers.get('X-Forwarded-Host') or '').split(',')[0].strip()
+        host = fwd_host or (headers.get('Host') or '').split(',')[0].strip()
+        fwd_proto = (headers.get('X-Forwarded-Proto') or '').split(',')[0].strip().lower()
+        if not fwd_proto and (headers.get('X-Forwarded-Ssl') or '').strip().lower() == 'on':
+            fwd_proto = 'https'
+
+        if host and not self._is_local_host(host):
+            scheme = fwd_proto if fwd_proto in ('http', 'https') else 'https'
+            return f"{scheme}://{host}".rstrip('/')
+
+        base_param = (IrConfig.get_param('web.base.url') or '').strip().rstrip('/')
+        if base_param and not self._is_local_host(base_param):
+            return base_param
+
+        return request.httprequest.host_url.rstrip('/')
+
     def _serialize_product(self, tmpl, base_url, company, currency):
         variant = tmpl.product_variant_ids[:1]
         if not variant:
@@ -213,8 +245,8 @@ class InRoomDiningApiController(http.Controller):
             'pos_category_name': pos_cat.name if pos_cat else 'General',
             'description': tmpl.description_sale or tmpl.description or '',
             'uom_name': tmpl.uom_id.name if tmpl.uom_id else 'Units',
-            'image_url': f"{base_url}/web/image/product.template/{tmpl.id}/image_256",
-            'image_large_url': f"{base_url}/web/image/product.template/{tmpl.id}/image_512",
+            'image_url': f"{base_url}/api/v1/ird/image/product/{tmpl.id}/image_256",
+            'image_large_url': f"{base_url}/api/v1/ird/image/product/{tmpl.id}/image_512",
             'taxes': tax_data,
             'is_available': True,
         }
@@ -238,7 +270,7 @@ class InRoomDiningApiController(http.Controller):
                 for cat in tmpl.pos_categ_ids:
                     active_cat_ids.add(cat.id)
 
-            base_url = request.httprequest.host_url.rstrip('/')
+            base_url = self._get_public_base_url()
             cat_list = []
 
             if active_cat_ids:
@@ -254,7 +286,7 @@ class InRoomDiningApiController(http.Controller):
                         'parent_id': cat.parent_id.id if cat.parent_id else None,
                         'parent_name': cat.parent_id.name if cat.parent_id else None,
                         'sequence': cat.sequence,
-                        'image_url': f"{base_url}/web/image/pos.category/{cat.id}/image_128" if cat.has_image else None,
+                        'image_url': f"{base_url}/api/v1/ird/image/category/{cat.id}/image_128" if cat.has_image else None,
                         'products_count': prod_count,
                     })
 
@@ -283,7 +315,7 @@ class InRoomDiningApiController(http.Controller):
             config_id = config.id if config else False
             company = config.company_id if config else request.env.company
             currency = company.currency_id
-            base_url = request.httprequest.host_url.rstrip('/')
+            base_url = self._get_public_base_url()
 
             domain = self._get_ird_product_domain(config)
             templates = request.env['product.template'].sudo().search(domain, order='sequence asc, name asc')
@@ -319,7 +351,7 @@ class InRoomDiningApiController(http.Controller):
                         'parent_id': cat.parent_id.id if cat.parent_id else None,
                         'parent_name': cat.parent_id.name if cat.parent_id else None,
                         'sequence': cat.sequence,
-                        'image_url': f"{base_url}/web/image/pos.category/{cat.id}/image_128" if cat.has_image else None,
+                        'image_url': f"{base_url}/api/v1/ird/image/category/{cat.id}/image_128" if cat.has_image else None,
                         'products_count': len(cat_products),
                         'products': cat_products,
                     })
@@ -396,7 +428,7 @@ class InRoomDiningApiController(http.Controller):
             templates = request.env['product.template'].sudo().search(domain, limit=limit, offset=offset, order='sequence asc, name asc')
             total_count = request.env['product.template'].sudo().search_count(domain)
 
-            base_url = request.httprequest.host_url.rstrip('/')
+            base_url = self._get_public_base_url()
             company = config.company_id if config else request.env.company
             currency = company.currency_id
 
@@ -422,3 +454,39 @@ class InRoomDiningApiController(http.Controller):
         except Exception as e:
             _logger.exception("Error in ird_products: %s", e)
             return json_response(error=f"Error fetching products: {str(e)}", status=500)
+
+    # --------------------------------------------------------------------------
+    # 5. PUBLIC PRODUCT & CATEGORY IMAGE ENDPOINTS
+    # --------------------------------------------------------------------------
+    def _serve_public_image(self, record, field_name):
+        stream = request.env['ir.binary'].sudo()._get_image_stream_from(record, field_name)
+        response = stream.get_response()
+        for key, val in CORS_HEADERS.items():
+            response.headers[key] = val
+        return response
+
+    @http.route([
+        '/api/v1/ird/image/product/<int:tmpl_id>',
+        '/api/v1/ird/image/product/<int:tmpl_id>/<string:field>',
+    ], type='http', auth='public', methods=['GET'], csrf=False, readonly=True, save_session=False)
+    def ird_product_image(self, tmpl_id, field='image_256', **kw):
+        allowed_fields = ('image_128', 'image_256', 'image_512', 'image_1024', 'image_1920')
+        if field not in allowed_fields:
+            field = 'image_256'
+        tmpl = request.env['product.template'].sudo().browse(tmpl_id)
+        if not tmpl.exists() or not tmpl.available_in_pos or not tmpl.sale_ok or not tmpl.active:
+            return request.not_found()
+        return self._serve_public_image(tmpl, field)
+
+    @http.route([
+        '/api/v1/ird/image/category/<int:categ_id>',
+        '/api/v1/ird/image/category/<int:categ_id>/<string:field>',
+    ], type='http', auth='public', methods=['GET'], csrf=False, readonly=True, save_session=False)
+    def ird_category_image(self, categ_id, field='image_128', **kw):
+        allowed_fields = ('image_128', 'image_256', 'image_512')
+        if field not in allowed_fields:
+            field = 'image_128'
+        cat = request.env['pos.category'].sudo().browse(categ_id)
+        if not cat.exists():
+            return request.not_found()
+        return self._serve_public_image(cat, field)

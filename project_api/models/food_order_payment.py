@@ -1131,6 +1131,20 @@ class FoodOrderPayment(models.Model):
                 pass
         return raw
 
+    def _format_local_datetime(self, dt):
+        """Convert a naive UTC Odoo datetime to the company/user local timezone string."""
+        self.ensure_one()
+        if not dt:
+            return None
+        tz_name = (
+            self.env.context.get('tz')
+            or self.company_id.partner_id.tz
+            or (self.env.user.tz if not self.env.user._is_public() else False)
+            or 'Asia/Kolkata'
+        )
+        local_dt = fields.Datetime.context_timestamp(self.with_context(tz=tz_name), dt)
+        return local_dt.strftime('%Y-%m-%d %H:%M:%S')
+
     def to_api_dict(self):
         self.ensure_one()
         order = self.pos_order_id
@@ -1153,8 +1167,8 @@ class FoodOrderPayment(models.Model):
             'kitchen_printer_sent': bool(self.kitchen_printer_sent),
             'currency_code': self.currency_id.name if self.currency_id else None,
             'currency_symbol': self.currency_id.symbol if self.currency_id else None,
-            'created_at': self.create_date.strftime('%Y-%m-%d %H:%M:%S') if self.create_date else None,
-            'updated_at': self.write_date.strftime('%Y-%m-%d %H:%M:%S') if self.write_date else None,
+            'created_at': self._format_local_datetime(self.create_date),
+            'updated_at': self._format_local_datetime(self.write_date),
         }
 
 

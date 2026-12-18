@@ -18,6 +18,12 @@ class ResConfigSettings(models.TransientModel):
         help='Optional secret API key. If configured, client requests must pass header "X-API-Key: <key>". Leave blank to allow open guest access.'
     )
 
+    ird_public_base_url = fields.Char(
+        string='Public API Base URL',
+        config_parameter='project_api.ird_public_base_url',
+        help='Live public domain used to build image URLs in API responses (e.g. https://food.lafloraclub.com). Leave blank to auto-detect from request/proxy headers.'
+    )
+
     ird_unpaid_expiry_minutes = fields.Integer(
         string='Unpaid Food Order Expiry (Minutes)',
         default=120,
