@@ -46,6 +46,7 @@
                             <field name="restaurant_name" placeholder="e.g. Ocean View Grill"/>
                             <field name="villa_name" placeholder="e.g. Villa 5"/>
                             <field name="customer_address" placeholder="Guest / delivery address"/>
+                            <field name="remark" placeholder="e.g. Make spicy, Less sweet, No onion..."/>
                             <field name="pos_order_id"/>
                         </group>
                         <group string="Payment Details">
@@ -67,6 +68,7 @@
                                     <field name="template_id" optional="hide"/>
                                     <field name="name"/>
                                     <field name="pos_category_name"/>
+                                    <field name="remark"/>
                                     <field name="qty"/>
                                     <field name="price"/>
                                     <field name="subtotal" sum="Subtotal"/>

@@ -84,6 +84,10 @@ class FoodOrderPayment(models.Model):
     customer_address = fields.Text(
         string='Customer Address',
     )
+    remark = fields.Text(
+        string='Remark',
+        help='Order preparation or guest remark passed from API',
+    )
     pos_order_id = fields.Many2one(
         'pos.order',
         string='POS Order',
@@ -142,6 +146,18 @@ class FoodOrderPayment(models.Model):
             return []
 
         return [entry for entry in data if isinstance(entry, dict)]
+
+    @api.model
+    def _extract_item_remark(self, item):
+        if not isinstance(item, dict):
+            return ''
+        for key in ('remark', 'remarks', 'note', 'customer_note', 'guest_note'):
+            val = item.get(key)
+            if val not in (None, False):
+                text = str(val).strip()
+                if text:
+                    return text
+        return ''
 
     @api.model
     def _compute_item_tax_details(self, entry, currency=None, company=None, config=None):
@@ -298,6 +314,7 @@ class FoodOrderPayment(models.Model):
                 'template_id': tax_info['template_id'],
                 'name': name_val,
                 'pos_category_name': tax_info['pos_category_name'],
+                'remark': self._extract_item_remark(entry),
                 'price': tax_info['price'],
                 'qty': tax_info['qty'],
                 'currency_code': tax_info['currency_code'],
@@ -597,6 +614,8 @@ class FoodOrderPayment(models.Model):
             parts.append(pay_info)
         if self.customer_address:
             parts.append(f"Address: {self.customer_address}")
+        if self.remark:
+            parts.append(f"Remark: {self.remark}")
         return " | ".join(parts)
 
     def _populate_pos_order_lines(self, order):
@@ -610,11 +629,12 @@ class FoodOrderPayment(models.Model):
         kitchen_round_lines = []
 
         if items:
+            order_remark = (self.remark or '').strip()
             for item in items:
                 tax_info = self._compute_item_tax_details(item, currency=currency, company=company, config=order.config_id)
                 product = self._resolve_pos_product(item, create_fallback=True, config=order.config_id)
                 item_name = str(item.get('name') or item.get('display_name') or product.display_name).strip()
-                item_note = str(item.get('note') or '').strip()
+                item_note = self._extract_item_remark(item) or order_remark
                 tax_ids = tax_info['tax_ids']
 
                 line_vals = {
@@ -657,6 +677,7 @@ class FoodOrderPayment(models.Model):
             product = self._resolve_pos_product({'name': self.food or 'Food Order'}, create_fallback=True, config=order.config_id)
             item_name = (self.food or 'Food Order').strip()
             amount = round(float(self.total_amount or 0.0), 2)
+            order_remark = (self.remark or '').strip()
             line_vals = {
                 'order_id': order.id,
                 'product_id': product.id,
@@ -666,6 +687,8 @@ class FoodOrderPayment(models.Model):
                 'price_subtotal': amount,
                 'price_subtotal_incl': amount,
                 'tax_ids': [(6, 0, [])],
+                'customer_note': order_remark,
+                'guest_note': order_remark,
             }
             if 'full_product_name' in PosOrderLine._fields:
                 line_vals['full_product_name'] = item_name
@@ -680,7 +703,7 @@ class FoodOrderPayment(models.Model):
                 'pos_category_id': product.pos_categ_ids[:1].id if product.pos_categ_ids else False,
                 'category_name': product.pos_categ_ids[:1].name if product.pos_categ_ids else 'General',
                 'qty': 1.0,
-                'note': '',
+                'note': order_remark,
             })
 
         final_total = round(float(self.total_amount), 2) if self.total_amount else round(total_incl, 2)
@@ -1003,7 +1026,7 @@ class FoodOrderPayment(models.Model):
             super().write(vals)
 
         if not self.env.context.get('skip_pos_sync'):
-            rebuild_lines = any(k in vals for k in ('food', 'total_amount'))
+            rebuild_lines = any(k in vals for k in ('food', 'total_amount', 'remark'))
             for rec in self:
                 if rec.pos_order_id and rec.pos_order_id.state == 'draft':
                     rec.with_context(skip_pos_sync=True)._sync_to_pos_order(
@@ -1115,6 +1138,7 @@ class FoodOrderPayment(models.Model):
                             if tax_info['taxes_data'] and 'taxes' not in item_copy:
                                 item_copy['taxes'] = tax_info['taxes_data']
                             item_copy['price'] = tax_info['price']
+                            item_copy['remark'] = self._extract_item_remark(item_copy)
                             item_copy['gst_name'] = tax_info['gst_name']
                             item_copy['gst_rate'] = tax_info['gst_rate']
                             item_copy['gst_amount'] = tax_info['gst_amount']
@@ -1159,6 +1183,7 @@ class FoodOrderPayment(models.Model):
             'payment_mode': self.payment_mode or '',
             'villa_name': self.villa_name or '',
             'customer_address': self.customer_address or '',
+            'remark': self.remark or '',
             'pos_order_id': order.id if order else None,
             'pos_order_reference': order.pos_reference if order else None,
             'tracking_number': getattr(order, 'tracking_number', None) if order else None,
@@ -1186,6 +1211,7 @@ class FoodOrderPaymentLine(models.Model):
     template_id = fields.Integer(string='Template ID')
     name = fields.Char(string='Food Name', required=True)
     pos_category_name = fields.Char(string='Category')
+    remark = fields.Char(string='Remark')
     price = fields.Float(string='Price', digits=(16, 2), default=0.0)
     qty = fields.Float(string='Qty', digits=(16, 2), default=1.0)
     currency_code = fields.Char(string='Currency Code')

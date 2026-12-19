@@ -180,6 +180,10 @@ class FoodOrderPaymentController(http.Controller):
                 val = payload.get(field_name)
                 vals[field_name] = (str(val) if val is not None else '').strip()
 
+        found_remark, remark_val = self._get_first_present(payload, ('remark', 'remarks', 'note'))
+        if found_remark:
+            vals['remark'] = (str(remark_val) if remark_val is not None else '').strip()
+
         found_pos_order, pos_order_val = self._get_first_present(payload, ('pos_order_id',))
         if found_pos_order:
             if pos_order_val in (None, False, ''):
